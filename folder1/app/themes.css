@@ -1,0 +1,601 @@
+/* Theme overrides share the existing layout; only visual tokens change. */
+:root {
+  color-scheme: light;
+  --surface: #fff;
+  --surface-raised: #f5f9fc;
+  --soft: #eaf5fa;
+  --chart-grid: #e8eef3;
+  --chart-label: #718297;
+  --chart-tooltip: #fff;
+  --chart-forecast: #eaf5fa;
+}
+
+.theme-toggle>span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-toggle .theme-to-light {
+  display: none;
+}
+
+[data-theme='dark'] .theme-toggle .theme-to-dark {
+  display: none;
+}
+
+[data-theme='dark'] .theme-toggle .theme-to-light {
+  display: flex;
+}
+
+.login-form .login-preferences {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  width: 100%;
+  max-width: 450px;
+  margin: 0 auto;
+  flex-shrink: 0;
+}
+
+.login-form .login-preferences select {
+  width: 128px;
+  flex: 0 0 128px;
+  font-size: 14px;
+}
+
+.login-form {
+  gap: 40px;
+  min-width: 0;
+  min-height: 100svh;
+}
+
+.login-form > .entry-content {
+  width: 100%;
+  max-width: 450px;
+  margin: auto;
+  padding: 24px 0;
+}
+
+.entry-modes button {
+  min-width: 0;
+  min-height: 44px;
+}
+
+@media (max-width: 800px) {
+  .login-form {
+    padding: 24px;
+    gap: 24px;
+  }
+}
+
+@media (max-width: 480px) {
+  .login-form {
+    padding: 20px;
+    gap: 12px;
+  }
+  .login-form > .entry-content {
+    padding: 16px 0;
+  }
+  .login-form h2 {
+    font-size: 26px;
+  }
+}
+
+.entry-modes {
+  display: flex;
+  gap: 4px;
+  margin: 1.3rem 0;
+  padding: 4px;
+  background: var(--ice);
+  border-radius: 10px;
+}
+
+.entry-modes button {
+  flex: 1;
+  padding: .65rem .8rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.entry-modes button[aria-pressed=true] {
+  background: var(--surface, white);
+  box-shadow: 0 1px 4px #0c34482e;
+  font-weight: 650;
+}
+
+.account-entry {
+  display: grid;
+  gap: .85rem;
+  margin-top: 1.25rem;
+}
+
+.account-entry .field,
+.login-form .account-entry .button {
+  margin: 0;
+}
+
+.entry-content>a.button {
+  display: flex;
+  justify-content: center;
+  text-decoration: none;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --navy: #e5f1fc;
+  --text: #d5e4f0;
+  --muted: #a0b5c7;
+  --blue: #55d0f3;
+  --cyan: #00b9e8;
+  --ice: #163448;
+  --line: #294154;
+  --green: #76d6b3;
+  --page: #0b1622;
+  --surface: #122333;
+  --surface-raised: #192f42;
+  --soft: #163043;
+  --chart-grid: #294154;
+  --chart-label: #a0b5c7;
+  --chart-tooltip: #192f42;
+  --chart-forecast: #183b4d;
+}
+
+[data-theme='dark'] :is(.panel, .sidebar, .topbar, .profile, .stat-card, .offer-card, .dialog, .login-page, .login-form, .business-chip) {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+[data-theme='dark'] :is(.brand, .profile strong, .journey-step strong, .floating-card strong, .sample-document strong, .detail-list dd, .calculator-result strong, .score-ring strong, .decision-summary, .offer-emi strong) {
+  color: var(--text);
+}
+
+[data-theme='dark'] :is(.nav-item, .topbar-title, .icon-button, .language-select, .language-select select, .sample-document span:not(.sample-avatar), .chart-legend>span, .stat-top, .journey-step small, .step-marker, .detail-list dt, td) {
+  color: var(--muted);
+}
+
+[data-theme='dark'] :is(.workspace-label, .greeting-date, .page-heading p, .business-chip small, .stat-card>small, .journey-foot, .chart-summary>div>span, .chart-foot, .resource-strip>div, .demo-note, footer, .chat-disclaimer, .chat-header>div>span, .document-stamp, .sample-document small, .activity small, .decision-summary small, .repayment-summary small, .repayment-summary>div:nth-child(2)>span, .demo-profile span:not(.avatar), .score-ring small, .offer-emi span) {
+  color: #a0b5c7;
+}
+
+[data-theme='dark'] :is(.brand-symbol, .shop-mini, .support-icon, .assistant-orb, .large-icon, .empty-icon, .message-avatar, .lender-icon) {
+  background: #163d52;
+  color: #6ed9f6;
+  border-color: #28546c;
+}
+
+[data-theme='dark'] .brand-ai {
+  color: #5bd7f7;
+}
+
+[data-theme='dark'] :is(.nav-item:hover, .icon-button:hover, .search-results button) {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+[data-theme='dark'] .nav-item.active {
+  background: #153b50;
+  color: #6ed9f6;
+}
+
+[data-theme='dark'] :is(.support-card, .saathi-banner, .quiet-panel, .login-story, .decision-summary, .calculator-result, .login-form .demo-profile) {
+  background: #132e40;
+  border-color: #28485e;
+}
+
+[data-theme='dark'] :is(.support-card button, .chart-foot button, .next-payment button, .upload-link) {
+  color: #67d8f7;
+}
+
+[data-theme='dark'] .hero-panel {
+  background: #123247;
+  border-color: #24495f;
+}
+
+[data-theme='dark'] .hero-copy p {
+  color: #a5c1d3;
+}
+
+[data-theme='dark'] .hero-copy>.badge {
+  background: #1b4358;
+  color: #7edff7;
+}
+
+[data-theme='dark'] .hero-actions>span {
+  color: #a5c1d3;
+}
+
+[data-theme='dark'] .art-circle {
+  background: #1a4256;
+}
+
+[data-theme='dark'] .floating-card {
+  background: #1c374b;
+  border-color: #315469;
+  box-shadow: 0 5px 16px #0002;
+}
+
+[data-theme='dark'] .floating-card small {
+  color: #a9c0d0;
+}
+
+[data-theme='dark'] :is(.floating-icon, .trust-card>span) {
+  background: #1a473f;
+  color: #83d9ba;
+}
+
+[data-theme='dark'] .button.primary {
+  background: #007ca8;
+  color: #fff;
+}
+
+[data-theme='dark'] .button.primary:hover:not(:disabled) {
+  background: #0092bd;
+}
+
+[data-theme='dark'] .button.secondary {
+  background: #1a3347;
+  color: #daedf8;
+  border-color: #355368;
+}
+
+[data-theme='dark'] .button.secondary:hover:not(:disabled) {
+  background: #25475d;
+}
+
+[data-theme='dark'] .button.ghost {
+  color: #67d8f7;
+}
+
+[data-theme='dark'] .button.danger {
+  background: #422a30;
+  border-color: #70434a;
+  color: #ffb5a6;
+}
+
+[data-theme='dark'] .badge.blue {
+  background: #18445b;
+  color: #81ddf8;
+}
+
+[data-theme='dark'] .badge.green {
+  background: #1b4039;
+  color: #94dfbf;
+}
+
+[data-theme='dark'] .badge.amber {
+  background: #423821;
+  color: #f0d08a;
+}
+
+[data-theme='dark'] .badge.gray {
+  background: #253a4c;
+  color: #bacddd;
+}
+
+[data-theme='dark'] .stat-icon.blue {
+  background: #163f55;
+  color: #6ad8f6;
+}
+
+[data-theme='dark'] .stat-icon.green {
+  background: #1b3d36;
+  color: #88d4b7;
+}
+
+[data-theme='dark'] .stat-icon.orange {
+  background: #453628;
+  color: #efbb8b;
+}
+
+[data-theme='dark'] .stat-icon.purple {
+  background: #34304f;
+  color: #c1b1ee;
+}
+
+[data-theme='dark'] :is(.payment-icon, .step-marker, .installment-number) {
+  background: #203748;
+  color: #b1c5d5;
+  border-color: #355165;
+}
+
+[data-theme='dark'] .journey-step.current .step-marker {
+  background: #164059;
+  color: #7adbf6;
+  border-color: #4c9db8;
+  box-shadow: 0 0 0 3px #183548;
+}
+
+[data-theme='dark'] .journey-step.complete .step-marker {
+  background: #1b4039;
+  border-color: #3b7966;
+  color: #91ddc0;
+}
+
+[data-theme='dark'] :is(.journey-step.current strong, .journey-step.complete strong) {
+  color: #e0edf7;
+}
+
+[data-theme='dark'] :is(.journey-progress, .or-divider>span) {
+  background: #294154;
+}
+
+[data-theme='dark'] .journey-progress>span {
+  background: #00b9e8;
+}
+
+[data-theme='dark'] :is(.journey-foot, .chart-foot, .detail-list>div, td, .consent-item, .activity, .chat-header, .resource-strip) {
+  border-color: var(--line);
+}
+
+[data-theme='dark'] .journey-step:before {
+  border-color: #3a5366;
+}
+
+[data-theme='dark'] :is(.field input, .field select, .login-form select, .input-prefix, .chat-composer) {
+  background-color: #0e1e2c;
+  color: #e0edf7;
+  border-color: #3a5366;
+}
+
+[data-theme='dark'] .input-prefix input {
+  background: transparent;
+}
+
+[data-theme='dark'] input::placeholder {
+  color: #91a8ba;
+}
+
+[data-theme='dark'] :is(.field input:disabled, .field select:disabled) {
+  background: #1c2e3d;
+  color: #a3b6c6;
+}
+
+[data-theme='dark'] .checkbox {
+  color: #b7cbdc;
+}
+
+[data-theme='dark'] .checkbox input {
+  accent-color: #00a7d1;
+}
+
+[data-theme='dark'] .message>div {
+  background: #1a354a;
+  color: #c9dfed;
+}
+
+[data-theme='dark'] .message.user>div {
+  background: #007ca8;
+  color: white;
+}
+
+[data-theme='dark'] .suggested-replies button {
+  background: #162e41;
+  border-color: #33546b;
+  color: #89d8f1;
+}
+
+[data-theme='dark'] :is(.upload-zone, .sample-document) {
+  background: #142b3c;
+  border-color: #385c73;
+}
+
+[data-theme='dark'] .sample-avatar {
+  background: #25495f;
+  color: #add7ed;
+}
+
+[data-theme='dark'] .notice {
+  background: #19394e;
+  color: #badcec;
+}
+
+[data-theme='dark'] .notice.warning {
+  background: #403521;
+  color: #f0d29c;
+}
+
+[data-theme='dark'] .error {
+  background: #43292e;
+  color: #ffc2b4;
+  border-color: #75434a;
+}
+
+[data-theme='dark'] .success {
+  background: #1b3f36;
+  color: #a2e1c4;
+}
+
+[data-theme='dark'] .score-ring {
+  background: conic-gradient(#00acd4 var(--score), #294154 0);
+}
+
+[data-theme='dark'] .score-ring>span {
+  background: var(--surface);
+}
+
+[data-theme='dark'] th {
+  background: #1c3346;
+  color: #b0c8db;
+}
+
+[data-theme='dark'] .offer-card.selected {
+  border-color: #20bfe9;
+}
+
+[data-theme='dark'] .lender-1 {
+  background: #373151;
+  color: #c4b7ec;
+}
+
+[data-theme='dark'] .lender-2 {
+  background: #204238;
+  color: #92dfba;
+}
+
+[data-theme='dark'] .decision-icon {
+  background: #423821;
+  color: #e6c07d;
+}
+
+[data-theme='dark'] .decision-icon.approved {
+  background: #1e433a;
+  color: #82d8b8;
+}
+
+[data-theme='dark'] .toast {
+  background: #d9f1fc;
+  color: #123247;
+}
+
+[data-theme='dark'] .avatar {
+  border-color: #65503e;
+  background: #d8b796;
+  color: #47301e;
+}
+
+[data-theme='dark'] .notification-button i {
+  border-color: var(--surface);
+}
+
+.recharts-default-tooltip {
+  background-color: var(--chart-tooltip) !important;
+  border-color: var(--line) !important;
+  color: var(--text) !important;
+}
+
+.recharts-tooltip-label {
+  color: var(--text) !important;
+}
+
+.recharts-cartesian-grid line {
+  stroke: var(--chart-grid);
+}
+
+.recharts-cartesian-axis-tick-value {
+  fill: var(--chart-label);
+}
+
+@media(max-width:380px) {
+  .topbar-title {
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .topbar-actions {
+    gap: 0;
+  }
+
+  .topbar-actions .icon-button {
+    width: 30px;
+  }
+}
+
+
+/* AI Optimizer and Flexi Repayment Dark Theme */
+[data-theme='dark'] .ai-optimizer-box {
+  background: #15293d;
+  border-color: #264663;
+}
+
+[data-theme='dark'] .ai-optimizer-title {
+  color: var(--navy);
+}
+
+[data-theme='dark'] .ai-confidence-bar {
+  background: #25445d;
+}
+
+[data-theme='dark'] .ai-rec-chip {
+  background: #112232;
+  border-color: #264259;
+}
+
+[data-theme='dark'] .ai-rec-chip:hover {
+  background: #173d54;
+  border-color: #55d0f3;
+}
+
+[data-theme='dark'] .ai-rec-chip strong {
+  color: #e2eaf1;
+}
+
+[data-theme='dark'] .ai-rec-chip span {
+  color: #55d0f3;
+}
+
+[data-theme='dark'] .flexi-tab-bar {
+  background: #142a3c;
+  border-color: #264259;
+}
+
+[data-theme='dark'] .flexi-tab-btn {
+  color: #9bb1c4;
+}
+
+[data-theme='dark'] .flexi-tab-btn.is-active {
+  background: #172c3f;
+  color: #f0f6fc;
+}
+
+[data-theme='dark'] .flexi-metric-card {
+  background: #142a3b;
+  border-color: #284c66;
+}
+
+[data-theme='dark'] .flexi-metric-card strong {
+  color: #f0f6fc;
+}
+
+[data-theme='dark'] .lender-match-badge {
+  background: #1b4039;
+  color: #94dfbf;
+}
+
+.account-email { overflow-wrap: anywhere; }
+
+.button.logout-topbar-btn {
+  padding: 6px 12px;
+  min-height: 34px;
+  font-size: 12px;
+  gap: 6px;
+  font-weight: 600;
+}
+
+[data-theme='dark'] .entry-modes button[aria-pressed=true] {
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+[data-theme='dark'] :is(input, textarea)::placeholder {
+  color: var(--muted);
+}
+
+[data-theme='dark'] .recharts-tooltip-cursor {
+  fill: var(--soft);
+}
+
+@media (max-width: 600px) {
+  .flexi-sweep-metrics { grid-template-columns: 1fr; }
+  .ai-optimizer-header { flex-wrap: wrap; }
+  .flexi-tab-btn { padding: 10px 8px; }
+}
+
+@media (max-width: 480px) {
+  .topbar { flex-wrap: wrap; height: auto; row-gap: .5rem; }
+  .topbar-actions { flex-wrap: wrap; min-width: 0; }
+}
+
+.real-application-screen {
+  display: block;
+  width: 100%;
+  height: 280px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface, white);
+}

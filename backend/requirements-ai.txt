@@ -1,0 +1,6 @@
+# Install only the local capabilities needed on this machine.
+faster-whisper>=1.1,<2
+av==16.0.1
+piper-tts>=1.3,<2
+sentence-transformers>=3,<6
+pgvector>=0.3,<1

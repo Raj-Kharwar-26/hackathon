@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: loansaathi
+      POSTGRES_USER: loansaathi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD locally before starting Compose}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loansaathi -d loansaathi"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build: .
+    environment: &backend-env
+      DATABASE_URL: postgresql+psycopg://loansaathi:${POSTGRES_PASSWORD}@db:5432/loansaathi
+      STORAGE_DIR: /service/data/private
+      ALLOWED_ORIGINS: '["http://127.0.0.1:3000","http://localhost:3000","http://127.0.0.1:8000","http://localhost:8000"]'
+      OLLAMA_URL: http://host.docker.internal:11434
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["alembic", "upgrade", "head"]
+  api:
+    build: .
+    environment: *backend-env
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - private-files:/service/data/private
+      - ./models:/service/models:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  worker:
+    build: .
+    environment: *backend-env
+    command: ["python", "-m", "app.worker"]
+    volumes:
+      - private-files:/service/data/private
+      - ./models:/service/models:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+volumes:
+  database:
+  private-files:

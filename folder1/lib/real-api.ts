@@ -1,0 +1,1 @@
+export const realApiBase = '/api/real/v1';
