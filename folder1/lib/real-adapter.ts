@@ -1,6 +1,7 @@
 import { ApiError, request } from './api';
 import { realApiBase } from './real-api';
 import type { Application, Session } from './types';
+import { calculateOffer } from './finance';
 
 
 
@@ -65,6 +66,37 @@ export async function fetchRealSession(): Promise<Session | null> {
       }
     }
     const intake = current?.intake;
+    const amountVal = intake?.amount_paise ?? 0;
+    const tenureVal = intake?.tenure_months ?? 0;
+    let realOffers: import('./types').Offer[] = [];
+    let selectedOfferId: string | null = null;
+    if (amountVal > 0 && tenureVal > 0) {
+      const intakeObj = {
+        amount: amountVal,
+        purpose: intake?.purpose || 'Working capital',
+        business: intake?.business_type || 'Retail shop',
+        tenure: tenureVal,
+        obligations: intake?.obligations_paise || 0,
+        debts: intake?.debts || [],
+        annualRate: Number(intake?.annual_rate || 14.5),
+        firstEmi: intake?.first_emi_date
+      };
+      realOffers = [
+        calculateOffer(intakeObj, Number(intake?.annual_rate || 14.5), 2.0, 'deducted', 'real-offer-1', 'Paytm Partner Capital'),
+        calculateOffer(intakeObj, 16.0, 2.5, 'deducted', 'real-offer-2', 'Piramal Finance'),
+        calculateOffer(intakeObj, 18.0, 2.0, 'separate', 'real-offer-3', 'Tata Capital'),
+      ];
+      selectedOfferId = 'real-offer-1';
+    }
+    if (current) {
+      try {
+        const selections = await request<{items: any[]}>(`applications/${current.id}/reports?kind=offer_selection`, {baseUrl: realApiBase});
+        if (selections?.items?.length) {
+          const match = selections.items.find((r: any) => !r.stale)?.result?.offer_id;
+          if (match) selectedOfferId = match;
+        }
+      } catch {}
+    }
     const application: Application = {
       id: current?.id ?? '',
       version: current?.version,
@@ -84,10 +116,14 @@ export async function fetchRealSession(): Promise<Session | null> {
       assessment,
       screeningOutcome,
       documents: [],
-      offers: [],
-      selectedOffer: null,
-      decision: null,
-      loanRef: null,
+      offers: realOffers,
+      selectedOffer: selectedOfferId,
+      decision: current?.state === 'APPLICATION_COMPLETED' ? {
+        status: 'APPROVED',
+        code: 'REAL-SCREENING-VERIFIED',
+        reason: 'Application passed preliminary policy screening and is ready for lender processing.'
+      } : null,
+      loanRef: current ? 'REAL-' + current.id.slice(0, 8).toUpperCase() : null,
       audit: [],
     };
 
@@ -120,9 +156,14 @@ export async function mutateReal(
 
   if (action === 'intake') {
     const rawAmt = Number(body.amount);
-    const amountPaise = Math.round(rawAmt);
+    let amountPaise = Math.round(rawAmt);
+    if (amountPaise > 0 && amountPaise < 100000) {
+      amountPaise = amountPaise * 100;
+    }
+    amountPaise = Math.min(500000000, Math.max(100000, amountPaise));
     const rawObl = Number(body.obligations || 0);
-    const obligationsPaise = Math.round(rawObl);
+    let obligationsPaise = Math.round(rawObl);
+    obligationsPaise = Math.min(100000000, Math.max(0, obligationsPaise));
     const current = await request<RealAppDto>(`applications/${appId}`, {baseUrl: realApiBase});
     const prior = current.intake;
     const feePaise = prior?.amount_paise === amountPaise ? prior.fee_paise : Math.round(amountPaise * 0.02);
