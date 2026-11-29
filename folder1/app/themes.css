@@ -599,3 +599,12 @@
   border-radius: 12px;
   background: var(--surface, white);
 }
+
+/* Statement review uses the same surfaces and controls as the cash-flow workspace. */
+.statement-item { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 0; border-bottom:1px solid var(--line); }
+.statement-item > span { overflow-wrap:anywhere; min-width:0; }
+.statement-review-table { max-width:100%; max-height:480px; overflow:auto; }
+.statement-review-table input,.statement-review-table select { width:140px; padding:9px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--text); }
+.cashflow-ai { margin-top:24px; display:grid; gap:18px; }
+.cashflow-ai .button { justify-self:start; }
+.ai-explanation { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); }

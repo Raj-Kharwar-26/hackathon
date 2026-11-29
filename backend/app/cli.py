@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from .db import SessionLocal
 from .policies import import_policy
-from .providers import availability
+from .providers import availability, model_python
 
 
 def main():
@@ -28,7 +28,8 @@ def main():
     elif args.command == "serve":
         import uvicorn
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        worker = subprocess.Popen([sys.executable, "-m", "app.worker"], creationflags=flags)
+        backend_dir = Path(__file__).resolve().parent.parent
+        worker = subprocess.Popen([str(model_python()), "-m", "app.worker"], cwd=backend_dir, creationflags=flags)
         try:
             uvicorn.run("app.main:app", host="127.0.0.1", port=8000, access_log=False)
         finally:

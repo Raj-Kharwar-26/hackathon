@@ -24,6 +24,11 @@ class Versioned(StrictModel):
     expected_version: int = Field(ge=1)
 
 
+class CashflowExplanation(Versioned):
+    locale: Literal["en", "hi"] = "en"
+    external_processing_accepted: Literal[True]
+
+
 class Intake(StrictModel):
     amount_paise: int = Field(ge=100000, le=500000000, strict=True)
     purpose: str = Field(min_length=3, max_length=200)
@@ -52,7 +57,7 @@ Scope = Literal["DOCUMENT_PROCESSING", "TRANSACTION_ANALYSIS", "REPAYMENT_FORECA
 
 class GrantConsent(Versioned):
     scopes: list[Scope] = Field(min_length=1, max_length=5)
-    notice_version: Literal["v1"]
+    notice_version: Literal["v1", "v2"]
     accepted: Literal[True]
 
     @field_validator("scopes")

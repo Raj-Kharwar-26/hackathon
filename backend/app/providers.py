@@ -1,6 +1,7 @@
 """Local-only provider boundaries. Missing models are errors, never demo substitutions."""
 import importlib.util
 import json
+import logging
 import os
 import re
 import shutil
@@ -12,9 +13,17 @@ import httpx
 from .config import settings
 from .errors import DomainError, ProviderUnavailable
 
+logger = logging.getLogger(__name__)
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
+
+def model_python() -> Path:
+    """Use this backend checkout's installed runtime for local model tasks."""
+    backend_dir = Path(__file__).resolve().parents[1]
+    venv_python = backend_dir / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return venv_python if venv_python.is_file() else Path(sys.executable)
 
 
 def availability():
@@ -53,13 +62,20 @@ def ollama_json(system, prompt, schema):
 
 def run_model_task(task, payload, timeout=None):
     try:
-        result = subprocess.run([sys.executable, "-m", "app.model_task", task], input=json.dumps(payload),
+        backend_dir = Path(__file__).resolve().parents[1]
+        result = subprocess.run([str(model_python()), "-m", "app.model_task", task], input=json.dumps(payload),
                                 capture_output=True, text=True, encoding="utf-8",
-                                timeout=timeout or settings.model_timeout_seconds, check=False)
+                                timeout=timeout or settings.model_timeout_seconds, check=False, cwd=backend_dir)
         if result.returncode:
+            diagnostic = result.stderr.strip().splitlines()
+            if diagnostic:
+                logger.error("Local %s subprocess exited %s: %s", task, result.returncode, diagnostic[-1][:240])
             raise ProviderUnavailable(task)
         answer = json.loads(result.stdout)
         if "error" in answer:
+            diagnostic = result.stderr.strip().splitlines()
+            if diagnostic:
+                logger.error("Local %s task returned %s: %s", task, answer["error"], diagnostic[-1][:240])
             raise DomainError(answer["error"], answer.get("message", "Local model failed."), answer.get("status", 503))
         return answer
     except subprocess.TimeoutExpired:

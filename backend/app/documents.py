@@ -137,6 +137,42 @@ def parse_statement_lines(text, page):
     return rows
 
 
+def parse_reference_transaction_lines(text, page):
+    """Parse explicit reference/date/direction/amount/category/description/balance rows.
+
+    This format is used by LoanSaathi's synthetic statements. Every field is
+    labeled in the source text, so no debit/credit inference is required.
+    """
+    rows = []
+    pattern = re.compile(
+        r"^(SYN[0-9]+)\s+(\d{4}-\d{2}-\d{2})\s+(CREDIT|DEBIT)\s+"
+        r"([\d,]+\.\d{2})\s+([a-z][a-z_]*)\s+(.+?)\s+(-?[\d,]+\.\d{2})$",
+        re.IGNORECASE,
+    )
+    for index, line in enumerate(text.splitlines(), 1):
+        match = pattern.fullmatch(line.strip())
+        if not match:
+            continue
+        ref, raw_date, direction, amount, category, description, balance = match.groups()
+        category = {"other_operating": "operating_other", "debt_payment": "debt"}.get(category.lower(), category.lower())
+        try:
+            row = TransactionRow(
+                external_ref=ref,
+                date=raw_date,
+                description=description,
+                direction=direction.upper(),
+                amount_paise=int(Decimal(amount.replace(",", "")) * 100),
+                balance_paise=int(Decimal(balance.replace(",", "")) * 100),
+                category=category,
+                source_page=page,
+                source_row=index,
+            )
+            rows.append(row.model_dump(mode="json"))
+        except (ValueError, InvalidOperation, OverflowError):
+            continue
+    return rows
+
+
 def ocr_image(image):
     import pytesseract
     pytesseract.pytesseract.tesseract_cmd = settings.tesseract_cmd
@@ -193,7 +229,9 @@ def extract(key):
                     method = "tesseract"
                 pages.append(dict(page=index, text=text, confidence=confidence, method=method))
                 recognized, table_rows, issues = map_tables(page.extract_tables() if method == "pdf_text" else tables, index)
-                page_rows = table_rows if recognized else parse_statement_lines(text, index)
+                page_rows = table_rows if recognized else (
+                    parse_reference_transaction_lines(text, index) or parse_statement_lines(text, index)
+                )
                 rows.extend(page_rows)
                 review_warnings.extend(issues)
                 if not page_rows:

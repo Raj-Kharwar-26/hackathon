@@ -5,6 +5,7 @@ import sys
 from urllib.parse import urlparse
 
 from pydantic import field_validator
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,6 +41,9 @@ class Settings(BaseSettings):
     tts_voice_hi: str = "./models/voices/hi/hi_IN/pratham/medium/hi_IN-pratham-medium.onnx"
     model_timeout_seconds: int = 120
     generation_timeout_seconds: int = 300
+    hf_token: SecretStr = SecretStr("")
+    hf_model: str = "moonshotai/Kimi-K3:deepinfra"
+    hf_timeout_seconds: int = 90
 
     @field_validator("ollama_url")
     @classmethod

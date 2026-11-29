@@ -84,5 +84,7 @@ if __name__ == "__main__":
         print(json.dumps(result, ensure_ascii=True))
     except DomainError as error:
         print(json.dumps({"error": error.code, "message": error.message, "status": error.status}))
-    except Exception:
+    except Exception as error:
+        # Keep document contents and exception details out of user-facing output.
+        print(f"Local {sys.argv[1]} task failed with {type(error).__name__}.", file=sys.stderr)
         print(json.dumps({"error": "PROCESSING_FAILED", "message": "Local processing failed. Check installed runtimes and retry with a supported file.", "status": 503}))

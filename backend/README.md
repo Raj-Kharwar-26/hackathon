@@ -37,10 +37,16 @@ Install the optional packages from `requirements-ai.txt` and run `python install
 
 The scanned-PDF rehearsal matched both source transactions, including debit/credit direction and balances. Hindi semantic retrieval selected the EMI coverage clause. The smaller Qwen model returned a cited EMI coverage answer and proposed ₹50,000 from a synthetic transcript. Numeric suggestions are checked against quantities in the transcript. Hindi voice testing recovered the shop description but misheard the word for loan. Validate additional passbook layouts, human speakers and spoken amounts before a pilot. Verify each transcript and extracted field before confirmation. Voice model cards are stored with the downloaded voices.
 
+## Hosted Hugging Face cash-flow explanations
+
+The Cash flow page can request an English or Hindi explanation after the user confirms external processing. The backend sends calculated monthly aggregates, EMI metrics, data-quality findings and platform criteria to the Hugging Face Inference Providers router. It does not send source documents, names, transaction descriptions or individual transaction rows. Arithmetic and eligibility rules remain in the backend; the model only explains the supplied evidence.
+
+Set the server-only `HF_TOKEN` in `backend/.env` with Hugging Face **Inference Providers** permission and available provider credits. Keep it out of frontend variables, source control and chat. `HF_MODEL` defaults to `moonshotai/Kimi-K3:deepinfra`; Kimi K3 always performs reasoning, so the backend requests low reasoning effort and allows up to 4,096 generated tokens for the reasoning plus short explanation. Hugging Face lists this model with several providers; you can change the `:deepinfra` suffix if your account uses another available provider. Provider pricing and availability can change. Restart the backend after changing `.env`. Without the token, normal calculations still work and the AI panel explains that hosted AI is not configured.
+
 ## Inputs needed from the project owner
 
 1. Identify the first passbook or statement format. Provide synthetic or properly redacted samples that retain column alignment, plus the expected transaction rows. Include a multi-page or blurry example if available.
 2. Choose the first product and provide a source policy with its version, effective dates and clauses. The supplied platform criteria are available for rehearsals. A lender-specific policy still needs reviewed source material.
 3. Before a real-user pilot, agree on consent wording and retention for documents, derived results and recordings. Review the proposed explanations for Hindi clarity.
 
-Engineering can proceed with synthetic fixtures while these inputs are prepared. No API keys are needed for the local-only design.
+Engineering can proceed with synthetic fixtures while these inputs are prepared. A Hugging Face token is needed only for hosted cash-flow explanations; local document processing and deterministic cash-flow calculations do not use it.

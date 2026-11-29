@@ -84,7 +84,7 @@ async def request_controls(request: Request, call_next):
 
     if request.url.path.startswith("/api/") and request.method != "OPTIONS":
         auth_route = request.url.path.startswith("/api/real/v1/auth/") and request.method == "POST"
-        model_route = any(word in request.url.path for word in ("/voice", "/speech", "/extract-with-ai", "/guidance", "/search"))
+        model_route = any(word in request.url.path for word in ("/voice", "/speech", "/extract-with-ai", "/guidance", "/search", "/cashflow-explanation"))
         limit = 10 if auth_route else 12 if model_route else 180
         ip = request.client.host if request.client else "unknown"
         bucket = int(time.time() // 60)

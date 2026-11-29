@@ -27,6 +27,38 @@ from . import platform_rules
 router = APIRouter(prefix="/api/real/v1")
 
 
+@router.post("/applications/{app_id}/cashflow-explanation")
+def cashflow_explanation(app_id: str, body: S.CashflowExplanation, user=Depends(current_user), db=Depends(get_db)):
+    from .huggingface import explain_cashflow
+    app = owner_application(db, user, app_id)
+    require_consent(db, app, "AI_ASSISTANCE", "TRANSACTION_ANALYSIS")
+    rows = confirmed_data(db, app)
+    if app.version != body.expected_version:
+        raise DomainError("STALE_VERSION", "Data changed. Refresh before requesting an explanation.", 409)
+    if not app.intake:
+        raise DomainError("INTAKE_REQUIRED", "Confirm loan assumptions first.", 409)
+    old = db.scalars(select(Report).where(Report.application_id == app.id,
+        Report.kind == "ai_cashflow", Report.data_version == app.data_version).order_by(Report.created_at.desc())).all()
+    for report in old:
+        if report.result.get("locale") == body.locale and report.result.get("model") == settings.hf_model:
+            return report_view(report, app)
+    assessment = cashflow(rows, app.intake, app.coverage)
+    evidence = {**assessment, "monthly_obligations_paise": app.intake["obligations_paise"],
+                "platform_readiness": platform_rules.evaluate(assessment)}
+    version, data_version = app.version, app.data_version
+    # Release the read transaction during the external request, then recheck consent and freshness.
+    db.rollback()
+    explanation = explain_cashflow(evidence, body.locale)
+    db.expire_all()
+    app = owner_application(db, user, app_id, True)
+    require_consent(db, app, "AI_ASSISTANCE", "TRANSACTION_ANALYSIS")
+    if app.version != version or app.data_version != data_version or not app.data_confirmed:
+        raise DomainError("STALE_VERSION", "Data changed during analysis. Request a new explanation.", 409)
+    return store_report(db, app, "ai_cashflow", {"explanation": explanation, "locale": body.locale,
+        "model": settings.hf_model, "evidence": evidence, "external_processing_accepted": True,
+        "disclaimer": "AI explanation of historical cash flow; not a loan approval or repayment guarantee."})
+
+
 @router.post("/auth/register", status_code=201)
 def register(body: S.Register, response: Response, db=Depends(get_db)):
     email = str(body.email).casefold()
@@ -68,12 +100,12 @@ def logout(request: Request, response: Response, user=Depends(current_user), db=
 @router.get("/consent-notice")
 def consent_notice():
     notice = json.loads((Path(__file__).parent / "resources" / "notice.json").read_text(encoding="utf-8-sig"))
-    return {"version": "v1", "wording": notice, "accepted_data": "synthetic_or_redacted_only", "expiry_days": settings.consent_days, "local_processing_only": True,
+    return {"version": "v2", "wording": notice, "accepted_data": "synthetic_or_redacted_only", "expiry_days": settings.consent_days, "local_processing_only": False,
             "purposes": {"DOCUMENT_PROCESSING": "Read statements/passbooks and review extraction.",
                          "TRANSACTION_ANALYSIS": "Calculate cash flow and screen confirmed financial history.",
                          "REPAYMENT_FORECAST": "Project cash balances using confirmed assumptions.",
                          "VOICE_PROCESSING": "Transcribe speech locally; audio is removed after the request.",
-                         "AI_ASSISTANCE": "Use local AI for unconfirmed extraction suggestions and guidance."},
+                         "AI_ASSISTANCE": "Use AI for optional cash-flow explanations; hosted inference sends calculated monthly aggregates and platform criteria to Hugging Face and its selected inference provider only after a separate confirmation. Original uploaded files, names, transaction descriptions and row-level records are not sent."},
             "retention": "Uploaded documents and derived records are removed on withdrawal or consent expiry by the local worker. Raw audio is removed immediately after transcription. Minimal audit metadata is retained for the configured audit period. Account and intake remain until you delete the application or account.",
             "completion": "A completed screening application is not a bank approval or disbursal."}
 
@@ -218,6 +250,38 @@ def get_file(app_id: str, doc_id: str, user=Depends(current_user), db=Depends(ge
     doc = owned_document(db, app, doc_id)
     return FileResponse(storage_path(doc.object_key), media_type=doc.mime, filename=f"statement{Path(doc.object_key).suffix}",
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.delete("/applications/{app_id}/documents/{doc_id}")
+def remove_document(app_id: str, doc_id: str, body: S.Versioned, request: Request,
+                    user=Depends(current_user), db=Depends(get_db)):
+    app = owner_application(db, user, app_id, True)
+    mutable(app)
+    cached, receipt = replay(db, app, request, body.model_dump(mode="json"))
+    if cached:
+        return cached
+    doc = owned_document(db, app, doc_id)
+    change(app, body.expected_version)
+    object_key = doc.object_key
+    db.execute(delete(Transaction).where(Transaction.document_id == doc.id, Transaction.application_id == app.id))
+    for job in db.scalars(select(Job).where(Job.document_id == doc.id)).all():
+        if job.status in {"QUEUED", "RUNNING"}:
+            job.status, job.error_code = "CANCELLED", "DOCUMENT_REMOVED"
+            job.lease_token, job.lease_until = None, None
+        job.document_id = None
+    db.flush()
+    db.delete(doc)
+    app.coverage = {}
+    invalidate(app, "NEEDS_REVIEW")
+    audit(db, app, "DOCUMENT_REMOVED")
+    response = remember(db, app, receipt, application_view(app))
+    db.commit()
+    try:
+        storage_path(object_key).unlink(missing_ok=True)
+    except (OSError, DomainError):
+        # The periodic storage cleanup removes any unreferenced orphan file.
+        pass
+    return response
 
 
 @router.patch("/applications/{app_id}/documents/{doc_id}")
@@ -466,9 +530,11 @@ def screening(app_id: str, body: S.ScreenRequest, request: Request, user=Depends
 
 
 @router.get("/applications/{app_id}/reports")
-def reports(app_id: str, kind: str=Query(pattern="^(readiness|projection|screening)$"), user=Depends(current_user), db=Depends(get_db)):
+def reports(app_id: str, kind: str=Query(pattern="^(readiness|projection|screening|ai_cashflow)$"), user=Depends(current_user), db=Depends(get_db)):
     app = owner_application(db, user, app_id)
     require_consent(db, app, "TRANSACTION_ANALYSIS")
+    if kind == "ai_cashflow":
+        require_consent(db, app, "AI_ASSISTANCE")
     if kind in {"projection", "screening"}:
         require_consent(db, app, "REPAYMENT_FORECAST")
     rows = db.scalars(select(Report).where(Report.application_id == app.id, Report.kind == kind).order_by(Report.created_at.desc()).limit(50)).all()

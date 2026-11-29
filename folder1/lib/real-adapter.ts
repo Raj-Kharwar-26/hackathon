@@ -38,6 +38,26 @@ export async function fetchRealSession(): Promise<Session | null> {
     const grants = current ? await request<{ items: {active: boolean; expires_at: string}[] }>(
       `applications/${current.id}/consents`, { baseUrl: realApiBase }) : {items: []};
     const grant = grants.items.find(item => item.active);
+    const txs: any[] = [];
+    let assessment: Application['assessment'] = null;
+    if (current && grant) {
+      let offset = 0;
+      while (true) {
+        const batch = await request<{items: any[]; total: number}>(`applications/${current.id}/transactions?offset=${offset}&limit=1000`, {baseUrl: realApiBase});
+        txs.push(...batch.items); offset += batch.items.length;
+        if (offset >= batch.total || !batch.items.length) break;
+      }
+      const reports = await request<{items: any[]}>(`applications/${current.id}/reports?kind=readiness`, {baseUrl: realApiBase});
+      const result = reports.items.find(r => !r.stale)?.result;
+      if (result) {
+        const m = result.metrics;
+        const score = result.platform_readiness?.score ?? null;
+        assessment = {score, band: score === null ? 'More information needed' : score >= 75 ? 'Stronger readiness' : score >= 45 ? 'Needs review' : 'Limited readiness',
+          months: result.months.map((m: any) => ({month:m.month,inflow:m.inflow_paise,outflow:m.outflow_paise,surplus:m.surplus_paise})),
+          coverage:Number(m.coverage), volatility:Number(m.inflow_cv ?? 0), medianSurplus:m.median_surplus_paise,
+          positiveRatio:Number(m.positive_month_ratio ?? 0), reasons:[...result.reasons, result.disclaimer]};
+      }
+    }
     const intake = current?.intake;
     const application: Application = {
       id: current?.id ?? '',
@@ -51,9 +71,10 @@ export async function fetchRealSession(): Promise<Session | null> {
         obligations: intake?.obligations_paise ?? 0,
       },
       confirmed: Boolean(intake?.purpose),
+      dataConfirmed: Boolean(current?.data_confirmed),
       consent: grant ? { active: true, grantedAt: current.created_at, expiresAt: grant.expires_at } : null,
-      transactions: [],
-      assessment: null,
+      transactions: txs.map(r => ({id:r.id,date:r.date,direction:r.direction,amount:r.amount_paise,category:r.category})),
+      assessment,
       documents: [],
       offers: [],
       selectedOffer: null,
@@ -136,7 +157,7 @@ export async function mutateReal(
       credentials: 'include',
       body: {
         expected_version: expectedVersion,
-        notice_version: 'v1',
+        notice_version: 'v2',
         accepted: true,
         scopes: [
           'DOCUMENT_PROCESSING',
