@@ -9,4 +9,4 @@ COPY migrations ./migrations
 COPY alembic.ini ./
 RUN useradd --uid 10001 --create-home api && mkdir -p /service/data/private /service/models && chown -R api:api /service
 USER api
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+CMD ["sh", "-c", "alembic upgrade head && (python -m app.worker &) && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --no-access-log"]
