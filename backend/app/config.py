@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     hf_token: SecretStr = SecretStr("")
     hf_model: str = "moonshotai/Kimi-K3:deepinfra"
     hf_timeout_seconds: int = 90
+    nemotron_api_key: SecretStr = SecretStr("")
+    nemotron_base_url: str = "https://integrate.api.nvidia.com/v1"
+    nemotron_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    nemotron_timeout_seconds: int = 45
 
     @field_validator("ollama_url")
     @classmethod
@@ -51,6 +55,16 @@ class Settings(BaseSettings):
         parsed = urlparse(value)
         if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "ollama", "host.docker.internal"}:
             raise ValueError("Only a local HTTP model server is supported.")
+        return value.rstrip("/")
+
+    @field_validator("nemotron_base_url")
+    @classmethod
+    def safe_nemotron_base_url(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme != "https" and not (
+            parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "host.docker.internal"}
+        ):
+            raise ValueError("Nemotron API must use HTTPS or a local HTTP endpoint.")
         return value.rstrip("/")
 
 

@@ -29,7 +29,25 @@ class CashflowExplanation(Versioned):
     external_processing_accepted: Literal[True]
 
 
+class AIExtractionRequest(Versioned):
+    external_processing_accepted: Literal[True]
+
+
+class Obligation(StrictModel):
+    kind: Literal["formal", "supplier", "family", "other"]
+    amount_paise: int = Field(gt=0, le=100000000, strict=True)
+    frequency: Literal["monthly", "weekly", "daily"]
+    due_date: date | None = None
+    transaction_id: str | None = Field(default=None, max_length=100)
+
+    def monthly_paise(self):
+        from decimal import ROUND_HALF_UP
+        periods = {"monthly": 12, "weekly": 52, "daily": 365}
+        return int((Decimal(self.amount_paise * periods[self.frequency]) / 12).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
 class Intake(StrictModel):
+    debts: list[Obligation] = Field(default_factory=list, max_length=50)
     amount_paise: int = Field(ge=100000, le=500000000, strict=True)
     purpose: str = Field(min_length=3, max_length=200)
     business_type: str = Field(min_length=2, max_length=100)
@@ -42,6 +60,13 @@ class Intake(StrictModel):
 
     @model_validator(mode="after")
     def valid_fee(self):
+        if self.debts:
+            refs = [d.transaction_id for d in self.debts if d.transaction_id]
+            if len(refs) != len(set(refs)):
+                raise ValueError("Each statement payment can match one obligation.")
+            self.obligations_paise = sum(d.monthly_paise() for d in self.debts)
+            if self.obligations_paise > 100000000:
+                raise ValueError("Monthly obligations exceed the supported limit.")
         if self.fee_paise >= self.amount_paise:
             raise ValueError("Fee must be smaller than the principal.")
         return self
@@ -88,6 +113,12 @@ class TransactionRow(StrictModel):
         if value > date.today():
             raise ValueError("Historical transactions cannot be future-dated.")
         return value
+
+
+class SupportingDocumentDetails(Versioned):
+    merchant_name: str = Field(min_length=2, max_length=80)
+    business_name: str = Field(min_length=2, max_length=100)
+    confirmed: Literal[True]
 
 
 class ReviewDocument(Versioned):
@@ -139,9 +170,32 @@ class ProjectionRequest(Versioned):
         return self
 
 
+class AffordabilityPreview(ProjectionRequest):
+    amount_paise: int = Field(ge=100000, le=500000000, strict=True)
+    tenure_months: int = Field(ge=1, le=60, strict=True)
+
+
 class ScreenRequest(Versioned):
     policy_id: str
     projection_id: str | None = None
+
+
+class ScreeningPreview(StrictModel):
+    screening_report_id: str = Field(min_length=1, max_length=64)
+    amount_paise: int = Field(ge=100000, le=500000000, strict=True)
+    tenure_months: int = Field(ge=1, le=60, strict=True)
+
+
+class OfferSelection(Versioned):
+    policy_id: str = Field(min_length=1, max_length=64)
+    offer_index: int = Field(ge=0, le=2)
+
+
+class RepaymentForecastRequest(StrictModel):
+    starting_balance_paise: int = Field(ge=-100000000000, le=100000000000, strict=True)
+    as_of_date: date
+    horizon_days: int = Field(default=90, ge=30, le=180)
+    lower_sales_percent: int = Field(default=20, ge=0, le=80)
 
 
 class CompleteRequest(Versioned):
@@ -167,10 +221,17 @@ class SpeechRequest(StrictModel):
     locale: Literal["en", "hi"] = "en"
 
 
+class AssistantChatRequest(StrictModel):
+    message: str = Field(min_length=1, max_length=2000)
+    locale: Literal["en", "hi"] = "en"
+    external_processing_accepted: Literal[True]
+
+
 class Rule(StrictModel):
     code: str = Field(pattern=r"^[A-Z][A-Z0-9_]{1,60}$")
     field: Literal["coverage", "history_days", "complete_months", "median_surplus_paise", "inflow_cv",
-                   "positive_month_ratio", "unknown_volume_ratio", "max_shortfall_paise", "minimum_balance_paise"]
+                   "positive_month_ratio", "unknown_volume_ratio", "max_shortfall_paise", "minimum_balance_paise",
+                   "identity_proof_present", "business_proof_present", "merchant_name_match", "business_name_match"]
     operator: Literal["gte", "lte", "gt", "lt", "eq"]
     threshold: Decimal
     page: int = Field(ge=1)

@@ -140,6 +140,30 @@ def project(rows: list[dict], intake: dict, coverage: dict, parameters: dict):
         raise DomainError("DEBT_DATES_REQUIRED", "Supply existing debt due dates or enable the monthly reserve assumption.")
     if parameters["reserve_undated_monthly_obligations"] and any(c["kind"] == "existing_debt" for c in commits):
         raise DomainError("DOUBLE_COUNTED_DEBT", "Choose dated debt commitments OR the monthly reserve, not both.")
+    reserve = intake["obligations_paise"]
+    scheduled = defaultdict(int)
+    if parameters["reserve_undated_monthly_obligations"] and intake.get("debts"):
+        from .schemas import Obligation
+        for raw in intake["debts"]:
+            debt = Obligation.model_validate(raw)
+            if debt.due_date is None:
+                continue
+            reserve -= debt.monthly_paise()
+            first = debt.due_date
+            if debt.frequency == "monthly":
+                offset = max(0, (as_of.year-first.year)*12 + as_of.month-first.month)
+                due = month_date(first, offset)
+            else:
+                period = 7 if debt.frequency == "weekly" else 1
+                due = first + timedelta(days=max(0, (as_of-first).days // period) * period)
+            while due <= as_of + timedelta(days=horizon):
+                if due > as_of:
+                    scheduled[due.isoformat()] += debt.amount_paise
+                if debt.frequency == "monthly":
+                    offset += 1
+                    due = month_date(first, offset)
+                else:
+                    due += timedelta(days=period)
     results = []
     for scenario in ("expected", "lower_sales", "delayed_collections"):
         balance, days, reserved = parameters["starting_balance_paise"], [], set()
@@ -151,10 +175,10 @@ def project(rows: list[dict], intake: dict, coverage: dict, parameters: dict):
                 incoming = rounded(D(inflow) * (100 - parameters["lower_sales_percent"]) / 100)
             elif scenario == "delayed_collections" and day_index <= parameters["collection_delay_days"]:
                 incoming = 0
-            expenses = outflow
+            expenses = outflow + scheduled[day_key]
             month = day_key[:7]
             if parameters["reserve_undated_monthly_obligations"] and month not in reserved:
-                expenses += intake["obligations_paise"]
+                expenses += reserve
                 reserved.add(month)
             for c in commits:
                 due = date.fromisoformat(c["date"])
@@ -208,10 +232,6 @@ def optimize_loan_envelope(intake: dict, monthly_surplus_paise: int, target_cove
     max_total_service = rounded(D(monthly_surplus_paise) / target_d) if monthly_surplus_paise > 0 else 0
     safe_emi = max(0, max_total_service - obligations)
 
-    if safe_emi <= 0 and monthly_surplus_paise > obligations:
-        max_total_service = rounded(D(monthly_surplus_paise) / D("1.0"))
-        safe_emi = max(0, max_total_service - obligations)
-
     annual_rate = D(str(intake["annual_rate"]))
     monthly_rate = annual_rate / D(1200)
     principal = int(intake["amount_paise"])
@@ -226,7 +246,7 @@ def optimize_loan_envelope(intake: dict, monthly_surplus_paise: int, target_cove
                 ctx.prec = 40
                 growth = (1 + monthly_rate) ** n
                 safe_principal = rounded(D(safe_emi) * (growth - 1) / (monthly_rate * growth))
-        safe_principal = min(principal, max(100000, safe_principal))
+        safe_principal = min(principal, safe_principal) if safe_principal >= 100000 else 0
     else:
         safe_principal = 0
 
@@ -268,7 +288,7 @@ def optimize_loan_envelope(intake: dict, monthly_surplus_paise: int, target_cove
             "rationale_hi": f"आपके अधिशेष के {target_coverage} गुना कवरेज के साथ सुरक्षित रूप से मेल खाता है।"
         })
 
-    if extended_tenure > n:
+    if extended_tenure > n and amortize({**intake, "tenure_months": extended_tenure})["emi_paise"] <= safe_emi:
         ext_intake = {**intake, "tenure_months": extended_tenure}
         ext_amort = amortize(ext_intake)
         recommendations.append({
@@ -286,7 +306,7 @@ def optimize_loan_envelope(intake: dict, monthly_surplus_paise: int, target_cove
             "rationale_hi": f"पुनर्भुगतान को {extended_tenure} महीनों में बांटने से आपकी मासिक किस्त सुरक्षित सीमा में आ जाती है।"
         })
 
-    if not recommendations:
+    if not recommendations and is_already_optimal:
         recommendations.append({
             "key": "CURRENT_OPTIMAL",
             "title": "Pre-Approved with Current Parameters",

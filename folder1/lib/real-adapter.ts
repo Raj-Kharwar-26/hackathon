@@ -40,6 +40,7 @@ export async function fetchRealSession(): Promise<Session | null> {
     const grant = grants.items.find(item => item.active);
     const txs: any[] = [];
     let assessment: Application['assessment'] = null;
+    let screeningOutcome: string | undefined;
     if (current && grant) {
       let offset = 0;
       while (true) {
@@ -49,10 +50,15 @@ export async function fetchRealSession(): Promise<Session | null> {
       }
       const reports = await request<{items: any[]}>(`applications/${current.id}/reports?kind=readiness`, {baseUrl: realApiBase});
       const result = reports.items.find(r => !r.stale)?.result;
+      if (current.state === 'SCREENED') {
+        const screens = await request<{items: {stale: boolean; result:{outcome:string}}[]}>(
+          `applications/${current.id}/reports?kind=screening`, {baseUrl: realApiBase});
+        screeningOutcome = screens.items.find(item => !item.stale)?.result.outcome;
+      }
       if (result) {
         const m = result.metrics;
         const score = result.platform_readiness?.score ?? null;
-        assessment = {score, band: score === null ? 'More information needed' : score >= 75 ? 'Stronger readiness' : score >= 45 ? 'Needs review' : 'Limited readiness',
+        assessment = {proposedEmi: result.proposed_emi_paise, score, band: score === null ? 'More information needed' : score >= 75 ? 'Stronger readiness' : score >= 45 ? 'Needs review' : 'Limited readiness',
           months: result.months.map((m: any) => ({month:m.month,inflow:m.inflow_paise,outflow:m.outflow_paise,surplus:m.surplus_paise})),
           coverage:Number(m.coverage), volatility:Number(m.inflow_cv ?? 0), medianSurplus:m.median_surplus_paise,
           positiveRatio:Number(m.positive_month_ratio ?? 0), reasons:[...result.reasons, result.disclaimer]};
@@ -62,8 +68,9 @@ export async function fetchRealSession(): Promise<Session | null> {
     const application: Application = {
       id: current?.id ?? '',
       version: current?.version,
-      state: current?.data_confirmed ? 'ANALYZED' : 'DRAFT',
+      state: current?.state === 'APPLICATION_COMPLETED' ? 'APPLICATION_COMPLETED' : current?.data_confirmed ? 'ANALYZED' : 'DRAFT',
       intake: {
+        debts: intake?.debts ?? [], annualRate: Number(intake?.annual_rate ?? 16), firstEmi: intake?.first_emi_date,
         amount: intake?.amount_paise ?? 0,
         purpose: intake?.purpose ?? '',
         business: intake?.business_type ?? '',
@@ -75,6 +82,7 @@ export async function fetchRealSession(): Promise<Session | null> {
       consent: grant ? { active: true, grantedAt: current.created_at, expiresAt: grant.expires_at } : null,
       transactions: txs.map(r => ({id:r.id,date:r.date,direction:r.direction,amount:r.amount_paise,category:r.category})),
       assessment,
+      screeningOutcome,
       documents: [],
       offers: [],
       selectedOffer: null,
@@ -112,11 +120,12 @@ export async function mutateReal(
 
   if (action === 'intake') {
     const rawAmt = Number(body.amount);
-    // If rawAmt < 100000 (e.g. ₹20,000 passed as 20000), convert to paise. If already paise (>= 100000), keep as-is.
     const amountPaise = Math.round(rawAmt);
     const rawObl = Number(body.obligations || 0);
     const obligationsPaise = Math.round(rawObl);
-    const feePaise = Math.round(amountPaise * 0.02);
+    const current = await request<RealAppDto>(`applications/${appId}`, {baseUrl: realApiBase});
+    const prior = current.intake;
+    const feePaise = prior?.amount_paise === amountPaise ? prior.fee_paise : Math.round(amountPaise * 0.02);
 
     return request(`applications/${appId}/intake`, {
       baseUrl: realApiBase,
@@ -129,11 +138,11 @@ export async function mutateReal(
         values: {
           amount_paise: amountPaise,
           tenure_months: Number(body.tenure || 12),
-          annual_rate: '16.000000',
-          first_emi_date: nextMonth,
-          obligations_paise: obligationsPaise,
+          annual_rate: prior?.annual_rate ?? '16.000000',
+          first_emi_date: prior?.first_emi_date ?? nextMonth,
+          obligations_paise: obligationsPaise, debts: body.debts ?? prior?.debts ?? [],
           fee_paise: feePaise,
-          fee_mode: 'deducted',
+          fee_mode: prior?.fee_mode ?? 'deducted',
           business_type: body.business || 'Retail & Kirana',
           purpose: body.purpose || 'Working capital',
         },

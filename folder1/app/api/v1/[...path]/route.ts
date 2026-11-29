@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { audit, createSession, newApplication, sessions } from '@/lib/demo-store';
-import { assess, calculateOffer, fixtureTransactions, forecast, parseCsv } from '@/lib/finance';
+import { demoAffordability, assess, calculateOffer, fixtureTransactions, forecast, parseCsv } from '@/lib/finance';
 import type { Stage } from '@/lib/types';
+import { readinessStatus } from '@/lib/readiness-status';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const json=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -25,12 +26,30 @@ async function handle(req:NextRequest,context:{params:Promise<{path:string[]}>})
   const app=session.application;
   if(path[0]==='applications' && path[1]!==app.id || path[0]==='loans' && path[1]!==app.loanRef) throw new ApiError('Workspace not found.',404);
   const action=path.slice(2).join('/');
+  if (method !== 'GET' && (['documents','offers','submit'].includes(action) || action.startsWith('documents/'))
+      && readinessStatus(app.assessment?.score) !== 'proceed') {
+    throw new ApiError('A readiness score of 75 is required to continue. Review your cash-flow findings and recalculate.', 409);
+  }
   if(path[0]==='applications' && !action && method==='GET') return json(app);
   const active=()=>{if(!app.consent?.active || Date.parse(app.consent.expiresAt)<Date.now()) throw new ApiError('Grant active consent before processing data.',403);};
   const state=(...allowed:Stage[])=>{if(!allowed.includes(app.state)) throw new ApiError('Complete the earlier steps before continuing.',409);};
   let body:Record<string,unknown>={};
   if(method!=='GET' && method!=='DELETE' && !req.headers.get('content-type')?.includes('multipart')) { if(Number(req.headers.get('content-length')||0)>10485760) throw new ApiError('Upload must be below 10 MB.',413); body=await req.json().catch(()=>({})); }
-  if(action==='intake' && method==='PATCH') { state('DRAFT','CONSENTED','ANALYZED','DOCUMENTS_VERIFIED','OFFERS_READY'); const intake=z.object({amount:z.number().int().min(100000).max(500000000),purpose:z.string().trim().min(3).max(120),business:z.string().trim().min(3).max(100),tenure:z.number().int().min(3).max(36),obligations:z.number().int().min(0).max(100000000)}).parse(body); app.intake=intake; app.confirmed=true; app.assessment=null; app.offers=[]; app.documents=[]; app.state=app.consent?.active?'CONSENTED':'DRAFT'; audit(app,'Intake confirmed; derived results invalidated'); }
+  if(action==='affordability-preview' && method==='POST') {
+    active();
+    if(app.assessment?.score==null) throw new ApiError('Analyze complete history first.',409);
+    const v=z.object({amount_paise:z.number().int().min(100000).max(500000000),tenure_months:z.number().int().min(1).max(60),starting_balance_paise:z.number().int().min(-100000000000).max(100000000000),lower_sales_percent:z.number().int().min(0).max(80),as_of_date:z.literal('2026-11-27')}).parse(body);
+    return json(demoAffordability(app.transactions,{...app.intake,amount:v.amount_paise,tenure:v.tenure_months},v.starting_balance_paise,v.lower_sales_percent));
+  }
+  if(action==='intake' && method==='PATCH') { state('DRAFT','CONSENTED','ANALYZED','DOCUMENTS_VERIFIED','OFFERS_READY'); const intake=z.object({amount:z.number().int().min(100000).max(500000000),purpose:z.string().trim().min(3).max(120),business:z.string().trim().min(3).max(100),tenure:z.number().int().min(3).max(36),debts:z.array(z.object({kind:z.enum(['formal','supplier','family','other']),frequency:z.enum(['daily','weekly','monthly']),amount_paise:z.number().int().positive(),due_date:z.string().date().nullable(),transaction_id:z.string().nullable()})).max(50).optional(),obligations:z.number().int().min(0).max(100000000)}).parse(body);
+    if(intake.debts?.length) {
+      const total=intake.debts.reduce((sum,d)=>sum+Math.round(d.amount_paise*({monthly:12,weekly:52,daily:365}[d.frequency])/12),0);
+      if(total!==intake.obligations) throw new ApiError('Check the monthly total for the listed repayments.');
+      const matches=intake.debts.flatMap(d=>d.transaction_id?[d.transaction_id]:[]);
+      const eligible=new Set(app.transactions.filter(r=>r.direction==='DEBIT'&&r.category==='debt').map(r=>r.id));
+      if(matches.length!==new Set(matches).size||matches.some(id=>!eligible.has(id))) throw new ApiError('Choose a distinct reviewed debt payment for each match.');
+    }
+    app.intake=intake; app.confirmed=true; app.assessment=null; app.offers=[]; app.documents=[]; app.state=app.consent?.active?'CONSENTED':'DRAFT'; audit(app,'Intake confirmed; derived results invalidated'); }
   else if(action==='consents' && method==='POST') { if(!app.confirmed) throw new ApiError('Confirm your loan details first.',409); if(body.accepted!==true) throw new ApiError('Select the consent checkbox first.'); app.consent={active:true,grantedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+7*86400000).toISOString()}; audit(app,'Consent granted for synthetic transactions, documents and forecast'); if(app.state==='DRAFT') app.state='CONSENTED'; }
   else if(action==='consents' && method==='DELETE') { if(app.consent) app.consent.active=false; app.transactions=[]; app.assessment=null; app.documents=[]; if(!app.loanRef) {app.offers=[];app.selectedOffer=null;app.decision=null;app.state='DRAFT';} audit(app,'Consent revoked; in-memory uploads and derived data deleted'); }
   else if(action==='transactions/import' && method==='POST') { active(); state('CONSENTED','ANALYZED'); let rows;

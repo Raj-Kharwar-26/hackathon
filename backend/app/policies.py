@@ -73,8 +73,9 @@ def retrieve(db, policy, query, semantic=True):
                            "similarity": float(score)} for score, c in ranked]}
 
 
-def screen(policy, assessment, projection):
+def screen(policy, assessment, projection, document_metrics=None):
     values = dict(assessment["metrics"])
+    values.update(document_metrics or {})
     baseline = next(s for s in projection["scenarios"] if s["scenario"] == "expected")
     values.update(max_shortfall_paise=baseline["max_shortfall_paise"], minimum_balance_paise=baseline["minimum_balance_paise"])
     operations = {"gte": lambda a,b:a>=b, "lte": lambda a,b:a<=b, "gt": lambda a,b:a>b, "lt": lambda a,b:a<b, "eq": lambda a,b:a==b}
@@ -85,11 +86,61 @@ def screen(policy, assessment, projection):
         findings.append({**rule, "observed": observed, "status": status,
                          "source": policy.source, "policy_version": policy.version})
     outcome = "MORE_INFORMATION_NEEDED" if not findings or any(f["status"]=="UNKNOWN" for f in findings) else "CRITERIA_NOT_MET" if any(f["status"]=="FAIL" for f in findings) else "MEETS_CHECKED_CRITERIA"
-    return dict(outcome=outcome, findings=findings, policy_id=policy.id, policy_version=policy.version,
+    result = dict(outcome=outcome, findings=findings, policy_id=policy.id, policy_version=policy.version,
                 policy_label=policy.label, policy_kind=policy.kind, policy_hash=policy.document_hash,
                 projection_warnings=projection["warnings"],
                 stress_scenarios=[{"scenario": s["scenario"], "max_shortfall_paise": s["max_shortfall_paise"]} for s in projection["scenarios"]],
                 disclaimer="Preliminary screening against the identified rules only. This is not a lender approval or rejection.")
+    return with_readiness_floor(result, assessment)
+
+
+def with_readiness_floor(result, assessment):
+    from .platform_rules import evaluate
+    readiness = evaluate(assessment)
+    outcome, findings = result["outcome"], result["findings"]
+    if readiness["outcome"] != "MEETS_CHECKED_CRITERIA":
+        findings = [*findings, *readiness["findings"]]
+        if outcome == "MEETS_CHECKED_CRITERIA" or readiness["outcome"] == "MORE_INFORMATION_NEEDED":
+            outcome = readiness["outcome"]
+    return {**result, "outcome": outcome, "findings": findings, "score": readiness["score"],
+            "reasons": readiness["reasons"]}
+
+
+def next_steps(result):
+    if result["outcome"] == "MEETS_CHECKED_CRITERIA":
+        return []
+    steps = []
+    if result["outcome"] == "MORE_INFORMATION_NEEDED":
+        steps.append(("Resolve the missing information listed above. Confirm the statement dates and categories, then generate an EMI projection with your starting balance.",
+                      "ऊपर बताई गई अधूरी जानकारी ठीक करें। स्टेटमेंट की तारीखें और श्रेणियाँ जाँचें, फिर शुरुआती बैलेंस से किस्त का अनुमान बनाएँ।"))
+    for finding in result["findings"]:
+        if finding["status"] not in {"FAIL", "ZERO_POINTS", "PARTIAL_POINTS"}:
+            continue
+        field = finding.get("field", finding.get("code"))
+        if field in {"coverage", "PLAT-COV-01"}:
+            steps.append(("Check the monthly total of all existing EMIs. Compare a smaller requested loan at the same rate and term on the Cash flow screen.",
+                          "सभी मौजूदा मासिक किस्तों का योग जाँचें। नकदी प्रवाह स्क्रीन पर उसी दर और अवधि पर कम लोन की तुलना करें।"))
+        elif field in {"inflow_cv", "PLAT-CV-02", "positive_month_ratio", "PLAT-POS-03"}:
+            steps.append(("Compare sales and expenses month by month. Check unusual deposits and loss-making months, then add your next complete statement.",
+                          "हर महीने की बिक्री और खर्च की तुलना करें। असामान्य जमा और घाटे वाले महीने जाँचें, फिर अगला पूरा स्टेटमेंट जोड़ें।"))
+        elif field in {"max_shortfall_paise", "minimum_balance_paise"}:
+            steps.append(("Open the EMI projection and check the dates of cash shortages. Verify the starting balance, collections and upcoming payments.",
+                          "किस्त के अनुमान में नकदी की कमी की तारीखें देखें। शुरुआती बैलेंस, वसूली और आगामी भुगतान जाँचें।"))
+        elif field in {"complete_months", "history_days"}:
+            steps.append(("Add statements covering the missing dates or full calendar months. Check the start and end dates against the statements before confirming coverage.",
+                          "छूटी हुई तारीखों या पूरे कैलेंडर महीनों के स्टेटमेंट जोड़ें। अवधि पुष्ट करने से पहले आरंभ और अंत की तारीखें स्टेटमेंट से मिलाएँ।"))
+        elif field == "unknown_volume_ratio":
+            steps.append(("Review unclassified transactions against the original statement. Correct categories you can verify and recalculate.",
+                          "बिना श्रेणी वाले लेनदेन मूल स्टेटमेंट से मिलाएँ। सत्यापित श्रेणियाँ सुधारें और फिर गणना करें।"))
+        elif field == "median_surplus_paise":
+            steps.append(("Compare operating receipts and expenses in each complete month. Verify the categories and review again after statements show a change in surplus.",
+                          "हर पूरे महीने की कारोबारी आवक और खर्च की तुलना करें। श्रेणियाँ जाँचें और स्टेटमेंट में बचत बदलने पर दोबारा समीक्षा करें।"))
+        else:
+            steps.append(("Review the observed value and threshold for " + finding["code"] + " with the cited policy.",
+                          finding["code"] + " के लिए अपना मान और लागू सीमा संबंधित नीति से जाँचें।"))
+    steps.append(("After updating confirmed inputs, recalculate readiness and the EMI projection, then run screening again.",
+                  "पुष्ट विवरण बदलने के बाद तैयारी और किस्त के अनुमान की दोबारा गणना करें, फिर जाँच चलाएँ।"))
+    return [dict(en=en, hi=hi) for en, hi in dict.fromkeys(steps)]
 
 
 PARTNER_LENDERS = [

@@ -31,7 +31,10 @@ import { Context } from './context';
 import { ThemeToggle } from './theme-toggle';
 import { Brand, Button, Loading, Badge, DemoNote } from './ui';
 import { Dashboard } from './dashboard';
+import { ReadinessGuide, MerchantScreening } from './readiness-guide';
+import { readinessHeadline } from '@/lib/readiness-status';
 import { ChatScreen, ConsentScreen, CashflowScreen } from './journey';
+import { StatementReview, StatementUpload } from './cashflow-integration';
 import { DocumentsScreen, OffersScreen, DecisionScreen, RepaymentScreen } from './lending';
 
 const nav = [
@@ -481,6 +484,25 @@ function WorkspaceInner() {
 
             {screen === 'dashboard' ? (
               <Dashboard />
+            ) : ['documents','offers','repayment'].includes(screen) && !session.application.loanRef &&
+              (session.application.decision?.status === 'DECLINED' || session.application.decision?.status === 'REVIEW_REQUIRED') ? (
+              <DecisionScreen />
+            ) : ['documents','offers','repayment'].includes(screen) && session.application.screeningOutcome &&
+              session.application.screeningOutcome !== 'MEETS_CHECKED_CRITERIA' ? (
+              <MerchantScreening />
+            ) : ['documents','offers','repayment'].includes(screen) && !session.application.loanRef &&
+              session.application.assessment && (session.application.assessment.score ?? 0) < 75 ? (
+              <><section className="panel"><h2>{readinessHeadline(session.application.assessment.score,t)}</h2>
+                <p>{session.application.assessment.score == null
+                  ? t('Complete your statement history to get a readiness score.', 'तैयारी का स्कोर पाने के लिए स्टेटमेंट का इतिहास पूरा करें।')
+                  : t(`Your score is ${session.application.assessment.score}/100. A score of 75 is required to continue.`,
+                      `आपका स्कोर ${session.application.assessment.score}/100 है। आगे बढ़ने के लिए 75 अंक चाहिए।`)}</p>
+                <Button onClick={()=>go('cashflow')}>{t('Check findings and update cash flow','कारण देखें और नकदी प्रवाह अपडेट करें')}</Button>
+              </section><ReadinessGuide/></>
+            ) : ['chat','saathi'].includes(screen) ? (
+              <ChatScreen />
+            ) : session.application.assessment && (session.application.assessment.score ?? 0) >= 75 && !session.application.loanRef && screen === 'cashflow' ? (
+              <CashflowScreen />
             ) : screen === 'chat' || screen === 'saathi' ? (
               <ChatScreen />
             ) : screen === 'consent' ? (

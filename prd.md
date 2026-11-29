@@ -1,7 +1,7 @@
 # LoanSaathi AI — Product Requirements Document
 
 **Team:** Akatsuki — Raj Kharwar, Sainath Jawawdar, Aniket Bagul  
-**Version:** 1.0 | **Status:** Proposed hackathon MVP | **Date:** 24 November 2026
+**Version:** 1.1 | **Status:** Proposed hackathon MVP | **Updated:** 29 November 2026
 
 ## 1. Product vision
 
@@ -31,6 +31,13 @@ P0: deliver one reproducible end-to-end journey using synthetic transactions, sa
 | FR10 | P0 | Repayment support | Show schedule, projected cash balance, potential shortfall and actionable reminders; never alter contractual terms. |
 | FR11 | P0 | Audit | Record consent, model version, calculation inputs, decision source and state changes without raw sensitive content. |
 | FR12 | P1 | Voice and Marathi | User can switch language and review transcript before submission. |
+| FR13 | P0 | Actionable financial improvement plan | After screening, show up to three actions tied to observed blockers. Each names the reason, supporting figures or missing input, and a concrete next step. Recalculate after confirmed changes. Only suggest a smaller loan as a remedy when the calculation supports it. |
+| FR14 | P0 | Loan affordability simulator | Let merchants vary amount and term and compare expected sales with an editable lower-sales assumption. Show the assumed rate, sales change, EMI, existing repayments and projected cash after the EMI in each scenario. Previewing a scenario leaves the saved application and screening outcome intact. |
+| FR15 | P0 | Liquidity buffer analysis | From a confirmed available balance and as-of date, show the lowest projected balance and date over the forecast period, cash available before each scheduled EMI in that period, and any payment shortfall. Ask for missing balance or timing inputs and disclose assumptions about undated payments. |
+| FR16 | P0 | Existing debt and informal borrowing | In My application, record formal loans, family borrowing and supplier instalments with amount per payment, frequency and due date when known. Let the merchant confirm corrections, see the monthly equivalent and match repayments already present in the statement. Count each obligation once. |
+| FR17 | P0 | Document readiness checklist | Show each required statement's upload, extraction, row review and period coverage status. Identify the specific missing item and offer its recovery action. Zero extracted rows or unresolved coverage keeps the checklist incomplete. Refresh it after correction, replacement or removal. |
+
+For real accounts these features use the merchant's consented, confirmed data and existing preliminary screening rules. Application completion records a screening result. Lender decisions and disbursals in the demo remain explicitly simulated. The existing backend owns all monetary values, projections and screening transitions. Saathi explains the same results in Hindi or English, with the figures and next steps still available when the model is offline.
 
 ## 5. Journey and state machine
 
@@ -54,7 +61,7 @@ States: DRAFT → CONSENTED → ANALYZED → DOCUMENTS_VERIFIED → OFFERS_READY
 
 ## 6. UX and screens
 
-Use a consistent light theme: white #FFFFFF, ice blue #EAF5FA, cyan #00B9E8, blue #007CA8, navy #09223D. Mobile-first responsive design, accessible contrast, keyboard support, clear loading/error/empty states, plain-language labels and visible demo indicators.
+Extend the existing Paytm-inspired merchant workspace in both light and dark themes. Reuse its typography, spacing, navigation, form fields, cards, buttons, rupee formatting and theme tokens. Use shared presentation components for real and demo accounts, with clearly labeled synthetic data confined to demo mode. Support mobile layouts, accessible contrast, keyboard navigation, Hindi and English labels, and clear loading, error and empty states.
 
 | Screen | Core components |
 |---|---|
@@ -62,8 +69,9 @@ Use a consistent light theme: white #FFFFFF, ice blue #EAF5FA, cyan #00B9E8, blu
 | Home | Application progress, chat entry, resume button |
 | Chat | Messages, suggested replies, structured intake confirmation |
 | Consent | Purpose, scope, expiry, grant/decline/revoke |
-| Cash flow | CSV preview, monthly trends, readiness reasons |
-| Documents | Upload, OCR review, editable fields, retry |
+| My application | Existing intake and editable formal and informal repayments |
+| Cash flow | CSV preview, monthly trends, readiness reasons, improvement steps, EMI scenario comparison and cash buffer |
+| Documents | Upload, OCR review, editable fields, retry and actionable completeness checklist |
 | Offers | Comparison, cost simulator, mock terms and acceptance |
 | Decision | Status, reason codes translated into plain language |
 | Repayment | Schedule, forecast, warnings, support options |
@@ -173,6 +181,16 @@ Proposed demo targets, not measured results: p95 ordinary API latency <500 ms lo
 Unit: EMI zero/nonzero rate, rounding, fee modes, readiness thresholds, insufficient history, forecast shortfall. Integration: consent denied/revoked, invalid CSV, duplicate import, corrupt document, OCR correction, invalid transition, cross-user access, duplicate disbursal, LLM timeout. AI evaluation: Hindi/English intake accuracy, unsupported questions, prompt injection, decision reason fidelity and hallucinated approval checks. E2E: happy path, declined path and review path; use seeded fixtures. Definition of done: reproducible Docker startup, all P0 flows working, tests passing, no secrets committed, demo labels visible, README and demo script ready.
 
 ## 17. Implementation plan (proposed 48-hour sprint)
+
+### Incremental delivery for the existing application
+
+1. Verify statement import against the known five-page low-readiness fixture and its source transactions. Compare row counts by page, dates, directions, amounts, balances and calculated totals with the equivalent CSV. For unsupported layouts, show which pages need attention and offer correction or CSV import before analysis.
+2. Deliver FR17 and FR16 in Documents and My application. Existing applications with only a monthly obligations total must retain that amount until the merchant confirms an itemized replacement. Verify that a statement repayment and its matching declared debt affect the forecast once.
+3. Deliver FR14 and FR15 together using the existing EMI and projection services. Verify a month with a positive overall surplus but insufficient funds on the EMI date, a missing opening balance, and a lower-sales preview that leaves the original application intact.
+4. Deliver FR13 using the existing screening findings. Rehearse both a merchant who can proceed and one whose existing debt leaves no room for another EMI. Verify that incomplete history leads to a request for information and that the applicable screening gate still holds.
+5. Before release, compare existing demo fixtures and saved real applications against their prior results for identical inputs. Exercise upload, review, screening, resume and completion through the current routes. Check the affected screens at 360px and desktop widths in both themes and languages. Preserve existing API callers and saved records with backward-compatible changes.
+
+### Original sprint outline
 
 | Time | Deliverable |
 |---|---|

@@ -25,8 +25,12 @@ def execute(task, payload):
         model = WhisperModel(settings.whisper_model_path, device=settings.whisper_device,
                              compute_type=settings.whisper_compute_type, local_files_only=True, cpu_threads=2)
         language = payload.get("language")
-        segments, info = model.transcribe(audio, language=language, beam_size=3,
-                                          initial_prompt="हिन्दी में देवनागरी लिपि।" if language == "hi" else None,
+        if language is None:
+            language, _, _ = model.detect_language(audio=audio)
+        # Supply loan vocabulary without suggesting any particular amount, rate or term.
+        prompt = "लोन, लाख रुपये, सालाना ब्याज दर, इंटरेस्ट रेट, प्रतिशत, महीने, किस्त, ईएमआई।"
+        segments, info = model.transcribe(audio, language=language, task="transcribe", beam_size=5,
+                                          initial_prompt=prompt if language == "hi" else None,
                                           vad_filter=True, condition_on_previous_text=False)
         text = " ".join(s.text.strip() for s in segments).strip()
         if not text:

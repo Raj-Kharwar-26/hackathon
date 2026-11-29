@@ -194,29 +194,25 @@ export function computeLocalOptimization(
 
 export async function fetchOptimization(appId: string, isReal: boolean, fallbackIntake?: any): Promise<OptimizationResult> {
   if (isReal) {
-    try {
-      return await request<OptimizationResult>(`applications/${appId}/loan-optimization`, {
+    return await request<OptimizationResult>(`applications/${appId}/loan-optimization`, {
         baseUrl: realApiBase,
         credentials: 'include'
       });
-    } catch {}
   }
   return computeLocalOptimization(
     fallbackIntake?.amount || 15000000,
     fallbackIntake?.tenure || 12,
-    fallbackIntake?.obligations || 250000,
+    fallbackIntake?.obligations ?? 250000,
     3500000
   );
 }
 
 export async function fetchLenderMatches(appId: string, isReal: boolean, fallbackIntake?: any): Promise<LenderMatchesResult> {
   if (isReal) {
-    try {
-      return await request<LenderMatchesResult>(`applications/${appId}/lender-matches`, {
+    return await request<LenderMatchesResult>(`applications/${appId}/lender-matches`, {
         baseUrl: realApiBase,
         credentials: 'include'
       });
-    } catch {}
   }
 
   const P = fallbackIntake?.amount || 15000000;

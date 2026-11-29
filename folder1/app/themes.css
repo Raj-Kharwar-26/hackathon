@@ -608,3 +608,15 @@
 .cashflow-ai { margin-top:24px; display:grid; gap:18px; }
 .cashflow-ai .button { justify-self:start; }
 .ai-explanation { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); }
+
+[data-theme='dark'] .chat-provider-badge {
+  color: #8de1f6;
+  background: #15394b;
+  border-color: #28546a;
+}
+
+[data-theme='dark'] .chat-provider-badge.is-demo {
+  color: var(--muted);
+  background: var(--surface-raised);
+  border-color: var(--line);
+}

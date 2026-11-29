@@ -21,7 +21,7 @@ Image.MAX_IMAGE_PIXELS = 20_000_000
 def storage_path(key: str):
     root = settings.storage_dir.resolve()
     candidate = (root / key).resolve()
-    if candidate.parent != root or not re.fullmatch(r"[a-f0-9-]+\.(pdf|png|jpg|csv|wav|webm|mp3|ogg)", key):
+    if candidate.parent != root or not re.fullmatch(r"[a-f0-9-]+\.(pdf|png|jpg|csv|wav|webm|mp3|ogg|mp4)", key):
         raise DomainError("INVALID_OBJECT", "Invalid private object reference.")
     return candidate
 
@@ -145,7 +145,7 @@ def parse_reference_transaction_lines(text, page):
     """
     rows = []
     pattern = re.compile(
-        r"^(SYN[0-9]+)\s+(\d{4}-\d{2}-\d{2})\s+(CREDIT|DEBIT)\s+"
+        r"^([A-Z]{2,12}[0-9]+)\s+(\d{4}-\d{2}-\d{2})\s+(CREDIT|DEBIT)\s+"
         r"([\d,]+\.\d{2})\s+([a-z][a-z_]*)\s+(.+?)\s+(-?[\d,]+\.\d{2})$",
         re.IGNORECASE,
     )

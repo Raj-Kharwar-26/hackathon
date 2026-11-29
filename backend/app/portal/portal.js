@@ -9,7 +9,7 @@ const screenSections = {
   documents: ["upload"],
   cashflow: ["readiness", "projection"],
   offers: ["policy", "search"],
-  decision: ["policy", "search"],
+  decision: ["readiness", "projection", "policy", "search"],
   repayment: ["projection"],
   saathi: ["help"]
 };
@@ -109,13 +109,18 @@ function intakeValues(form) {
     if(key.endsWith("_paise")) values[key]=Math.round(Number(values[key])*100);
     if(key==="tenure_months") values[key]=Number(values[key]);
   }
+  if (app?.intake?.debts?.length) {
+    if (values.obligations_paise !== app.intake.obligations_paise)
+      throw new Error("Edit itemized repayments in My application.");
+    values.debts = app.intake.debts;
+  }
   return values;
 }
 async function home(resume = false) {
   view("home");
   const list=await request("/applications");
   if (resume && selectedSections && list.items.length) {
-    const recent = sessionStorage.getItem("loansaathi-active-application");
+    const recent = params.get("application") || sessionStorage.getItem("loansaathi-active-application");
     await openApp((list.items.find(item => item.id === recent) || list.items[0]).id);
     return;
   }
@@ -224,10 +229,11 @@ async function review(id) {
   }
   const rows=doc.reviewed_rows ?? doc.extraction.rows ?? [];rows.forEach(add);
   if(doc.status==="NEEDS_REVIEW" && doc.extraction.pages?.length) {
-    panel.append(button("Suggest rows with local AI",async()=>{
-      if(body.rows.length && !confirm("Replace the current draft rows with AI suggestions for review?"))return;
-      const data=await request(path("/documents/"+id+"/extract-with-ai"),"POST",version());
-      current(data);body.replaceChildren();data.rows.forEach(add);status("Compare each suggestion with the source page.");
+    panel.append(button("Suggest rows with Nemotron",async()=>{
+      if(!confirm("Send OCR text from all statement pages in small batches to the configured Nemotron provider? It may contain names, account identifiers, transaction descriptions and amounts. Use synthetic or redacted statements, and proceed only if authorized."))return;
+      if(body.rows.length && !confirm("Replace the current draft rows with Nemotron suggestions? Review every result against the source statement."))return;
+      const data=await request(path("/documents/"+id+"/extract-with-ai"),"POST",{...version(),external_processing_accepted:true});
+      current(data);body.replaceChildren();data.rows.forEach(add);status("Nemotron suggestions are unverified. Compare each row with the source page.");
     }));
   }
   scroll.append(table);form.append(scroll,button("Add row",()=>add({source_page:1,source_row:body.rows.length+1})),el("button","Confirm reviewed rows"));panel.append(form);
@@ -249,7 +255,20 @@ submit("coverage",async form=>{
 });
 click("readiness",async()=>{
   const data=await request(path("/readiness"),"POST",version());current(data);
-  const r=data.report.result;$("metrics").textContent="Complete months: "+r.metrics.complete_months+" · Proposed EMI: "+money(r.proposed_emi_paise)+"\n"+(r.reasons.join("\n") || "Readiness score: "+r.platform_readiness.score+"/100");
+  const r=data.report.result, existing=app.intake.obligations_paise;
+  const hi=$("language").value==="hi", score=r.platform_readiness.score;
+  const heading=score==null?(hi?"अधिक जानकारी चाहिए":"More information needed"):
+    score>=75?(hi?"आप आगे बढ़ सकते हैं":"You can proceed to screening"):
+    score>=45?(hi?"आगे बढ़ने से पहले समीक्षा ज़रूरी है":"Review needed before proceeding"):
+    (hi?"आगे बढ़ने से पहले तैयारी सुधारें":"Improve your readiness before continuing");
+  const lines=[heading+(score==null?"":" · "+score+"/100"),(hi?"मौजूदा मासिक किस्तें ":"Existing monthly EMIs ")+money(existing)+" + "+money(r.proposed_emi_paise)+" = "+money(existing+r.proposed_emi_paise)];
+  if(score!=null && score<75) {
+    lines.push(hi?`75 तक पहुँचने के लिए ${75-score} और अंक चाहिए।`:`You need ${75-score} more points to reach 75.`);
+    for(const f of r.platform_readiness.findings.filter(f=>f.status!=="FULL_POINTS"))
+      lines.push(f[hi?"explanation_hi":"explanation_en"]+" · "+f.observed+" · "+f.points+(hi?" अंक":" points"));
+  }
+  lines.push(...r.reasons,...(r.next_steps || []).map((step,i)=>(i+1)+". "+step[hi?"hi":"en"]));
+  $("metrics").replaceChildren(...lines.flatMap((line,i)=>i?[document.createElement("br"),document.createTextNode(line)]:[document.createTextNode(line)]));
 });
 function showForecast(report) {
   forecast=report;
@@ -287,7 +306,7 @@ function showScreen(report) {
   const hi=$("language").value==="hi";
   const labels={
     MEETS_CHECKED_CRITERIA:["Your application meets the checked criteria","आपका आवेदन जाँचे गए मानदंडों पर खरा उतरा है"],
-    CRITERIA_NOT_MET:["Your application falls below the checked criteria","आपका आवेदन जाँचे गए मानदंडों पर खरा नहीं उतरा"],
+    CRITERIA_NOT_MET:["Your application cannot proceed because these criteria were not met","मानदंड पूरे न होने के कारण आपका आवेदन आगे नहीं बढ़ सकता"],
     MORE_INFORMATION_NEEDED:["More information is needed","कुछ और जानकारी चाहिए"],
     MANUAL_REVIEW_REQUIRED:["Your application needs further review","आपके आवेदन की आगे समीक्षा चाहिए"]
   };
@@ -299,8 +318,45 @@ function showScreen(report) {
     const points=f.points==null?human(f.status):f.points+(hi?" अंक":" points");
     panel.append(el("p",f["explanation_"+$("language").value]+" · "+points+"\n"+(hi?"आपके आँकड़ों में":"Observed value")+": "+observed+"\n"+f.clause+"\n"+f.source));
   }
+  if(result.next_steps?.length) {
+    const steps=el("ol");
+    for(const step of result.next_steps) steps.append(el("li",hi?step.hi:step.en));
+    panel.append(el("h4",hi?"आगे क्या करें":"Next steps"),steps);
+  }
+  if(result.projection_id && result.outcome!=="MEETS_CHECKED_CRITERIA") {
+    const form=el("form"), output=el("div");
+    const amount=field("number"), term=field("number");
+    Object.assign(amount,{min:1000,max:5000000,step:0.01,value:app.intake.amount_paise/100,required:true});
+    Object.assign(term,{min:1,max:60,step:1,value:app.intake.tenure_months,required:true});
+    for(const [input,label] of [[amount,hi?"लोन राशि (₹)":"Loan amount (₹)"],[term,hi?"अवधि (महीने)":"Term in months"]]) {
+      const wrapper=el("label",label); wrapper.append(input); form.append(wrapper);
+    }
+    output.setAttribute("aria-live","polite");
+    form.append(el("button",hi?"अनुमानित परिणाम देखें":"Preview adjusted terms"),output);
+    form.oninput=()=>output.replaceChildren();
+    form.onsubmit=run(async()=>{
+      const inputs=[amount,term]; inputs.forEach(input=>input.disabled=true);
+      output.replaceChildren();
+      try {
+        const preview=await request(path("/screening-preview"),"POST",{screening_report_id:report.id,
+          amount_paise:Math.round(Number(amount.value)*100),tenure_months:Number(term.value)});
+        output.append(el("p",labels[preview.outcome][hi?1:0]),el("p",
+          (hi?"मासिक किस्त ":"Monthly EMI ")+money(preview.emi_paise)+" · "+(hi?"कवरेज ":"Coverage ")+Number(preview.coverage).toFixed(2)+"× · "+(hi?"शुल्क सहित कुल ":"Total including fee ")+money(preview.total_cost_paise)));
+        const actions=el("ol");
+        for(const step of preview.next_steps) actions.append(el("li",step[hi?"hi":"en"]));
+        output.append(actions);
+        if(app.state!=="APPLICATION_COMPLETED" && app.state!=="CANCELLED") output.append(button(hi?"नई शर्तें सहेजें":"Save adjusted terms",async()=>{
+          const values={...app.intake,amount_paise:Math.round(Number(amount.value)*100),tenure_months:Number(term.value)};
+          current(await request(path("/intake"),"PATCH",{...version(),values,confirmed:true}));
+          clearReports();
+          status(hi?"तैयारी की गणना करें, नया अनुमान बनाएँ और फिर जाँच चलाएँ।":"Recalculate readiness, generate a new projection, then run screening again.");
+        }));
+      } finally { inputs.forEach(input=>input.disabled=false); }
+    });
+    panel.append(el("h4",hi?"कम राशि या लंबी अवधि आज़माएँ":"Try a smaller amount or a longer term"),form);
+  }
   panel.append(el("p",hi?"यह प्रारंभिक जाँच है। ऋण पर अंतिम निर्णय ऋणदाता करता है।":"This is a preliminary screening. Loan approval requires a lender decision."));
-  $("complete").hidden=app.state!=="SCREENED" || !["MEETS_CHECKED_CRITERIA","CRITERIA_NOT_MET"].includes(result.outcome);
+  $("complete").hidden=app.state!=="SCREENED" || result.outcome!=="MEETS_CHECKED_CRITERIA";
 }
 click("screen",async()=>{
   const data=await request(path("/screening"),"POST",{...version(),projection_id:forecast?.id ?? null,policy_id:$("policy").value});current(data);showScreen(data.report);
