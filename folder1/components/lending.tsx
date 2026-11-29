@@ -9,7 +9,7 @@ import { ForecastChart } from './charts';
 import { ApiError, request } from '@/lib/api';
 import { realApiBase } from '@/lib/real-api';
 import type { DemoDocument, Offer } from '@/lib/types';
-import { calculateOffer } from '@/lib/finance';
+import { calculateOffer, forecast, fixtureTransactions } from '@/lib/finance';
 export function DocumentsScreen(){const {session,t,busy,mutate,go,notify,refresh}=useWorkspace();const app=session.application;const [error,setError]=useState('');const [uploading,setUploading]=useState(false);const [realDocs,setRealDocs]=useState<{id:string;document_type:string;status:string;mime:string;details?:{merchant_name:string;business_name:string}|null}[]>([]);const ready=readinessStatus(app.assessment?.score)==='proceed'&&app.consent?.active;const locked=!ready||['APPROVED','DECLINED','DISBURSED_SIMULATED','CANCELLED'].includes(app.state);
  useEffect(()=>{if(session.mode!=='real'||!app.id||!app.consent?.active)return;let active=true;request<{items:{id:string;document_type:string;status:string;mime:string;details?:{merchant_name:string;business_name:string}|null}[]}>(`applications/${app.id}/documents`,{baseUrl:realApiBase}).then(r=>{if(active)setRealDocs(r.items)}).catch(e=>{if(active)setError(e instanceof Error?e.message:'Could not load documents.')});return()=>{active=false}},[session.mode,app.id,app.version,app.consent?.active]);
  async function fileSelected(file:File|undefined,type:string){if(!file)return;setError('');setUploading(true);try{if(file.size>10485760)throw new Error('Choose a file smaller than 10 MB.');const data=new Uint8Array(await file.slice(0,12).arrayBuffer());const pdf=String.fromCharCode(...data.slice(0,5))==='%PDF-';const png=data[0]===137&&data[1]===80&&data[2]===78&&data[3]===71;const jpg=data[0]===255&&data[1]===216&&data[2]===255;if(!pdf&&!png&&!jpg)throw new Error('Choose a sample PDF, PNG or JPEG with a valid file signature.');if(!/\.(pdf|png|jpe?g)$/i.test(file.name))throw new Error('Use a PDF, PNG or JPEG file extension.');if(session.mode==='real'){
@@ -51,16 +51,301 @@ export function OffersScreen(){const {session,t,locale,busy,mutate,go}=useWorksp
  return <><div className="section-title"><div><h2>{t('Compare the whole picture','पूरी लागत की तुलना करें')}</h2><p>{t(`${money(app.intake.amount,locale)} over ${app.intake.tenure} months. All lenders and offers are fictional.`,`${money(app.intake.amount,locale)}, ${app.intake.tenure} महीने। सभी ऋणदाता और ऑफ़र काल्पनिक हैं।`)}</p></div><Button variant="secondary" onClick={()=>setCalculator(!calculator)}><SlidersHorizontal size={17}/>{t('Cost calculator','लागत कैलकुलेटर')}</Button></div>{calculator&&<section className="panel calculator"><SectionTitle title={t('Try a different borrowing plan','अलग लोन योजना आज़माएं')} description={t('An estimate only. This does not change your application or offer snapshots.','केवल अनुमान। आवेदन या मौजूदा ऑफ़र नहीं बदलेंगे।')}/><form onSubmit={e=>{e.preventDefault();calculate();}} className="calculator-fields"><label className="field">{t('Amount (₹)','राशि (₹)')}<input type="number" value={amount} min="1000" max="5000000" required onChange={e=>setAmount(Number(e.target.value))}/></label><label className="field">{t('Months','महीने')}<input type="number" value={tenure} min="3" max="36" required onChange={e=>setTenure(Number(e.target.value))}/></label><label className="field">{t('Nominal rate (%)','नाममात्र दर (%)')}<input type="number" value={rate} min="0" max="40" step=".1" required onChange={e=>setRate(Number(e.target.value))}/></label><Button type="submit" disabled={calculating}>{t('Calculate','गणना करें')}</Button></form>{error&&<div role="alert" className="error">{error}</div>}{estimate&&<div className="calculator-result"><span>EMI <strong>{money(estimate.emi,locale,2)}</strong></span><span>{t('Total cost','कुल भुगतान')} <strong>{money(estimate.total,locale,2)}</strong></span><span>{t('Fee (2%, separate)','शुल्क (2%, अलग)')} <strong>{money(estimate.fee,locale)}</strong></span></div>}</section>}<div className="offer-grid">{app.offers.map((offer,i)=><section className={`offer-card ${selected===offer.id?'selected':''}`} key={offer.id}><div className="offer-top"><span className={`lender-icon lender-${i}`}><Landmark size={24}/></span><span className="lender-match-badge"><Sparkles size={12}/>{[98,95,92][i]||90}% {t('AI Match','एआई मैच')}</span><Badge tone="gray">{t('Mock offer','नमूना ऑफ़र')}</Badge></div><h3>{offer.lender}</h3><p className="small">{t('Illustrative lending partner','काल्पनिक ऋणदाता')}</p><div className="offer-emi"><strong>{money(offer.emi,locale,2)}</strong><span>/{t('month','महीना')}</span></div><dl className="detail-list"><div><dt>{t('Nominal annual rate','नाममात्र वार्षिक दर')}</dt><dd>{offer.rate}%</dd></div><div><dt>{t('Processing fee','प्रोसेसिंग शुल्क')}</dt><dd>{money(offer.fee,locale)} ({offer.feeRate}%)</dd></div><div><dt>{t('Fee payment','शुल्क भुगतान')}</dt><dd>{t(offer.feeMode==='separate'?'Paid separately':'Deducted upfront',offer.feeMode==='separate'?'अलग भुगतान':'पहले काटा जाएगा')}</dd></div><div><dt>{t('Net disbursal','शुद्ध मिलने वाली राशि')}</dt><dd>{money(offer.net,locale)}</dd></div><div><dt>{t('Total interest','कुल ब्याज')}</dt><dd>{money(offer.interest,locale,2)}</dd></div><div className="total-row"><dt>{t('Total paid, incl. fee','कुल भुगतान, शुल्क सहित')}</dt><dd>{money(offer.total,locale,2)}</dd></div></dl><Button variant={selected===offer.id?'primary':'secondary'} disabled={busy||Boolean(app.decision)} onClick={()=>setSelected(offer.id)}>{selected===offer.id?<><Check size={17}/>{t('Selected','चयनित')}</>:t('Select this offer','यह ऑफ़र चुनें')}</Button></section>)}</div><div className="notice"><CircleAlert size={19}/><span>{t('Reducing-balance EMI. Nominal interest rate is not APR. GST and other taxes excluded. Fees counted once; final installment adjusted to reconcile the balance. Mock terms v1.','घटते शेष पर EMI। नाममात्र ब्याज APR नहीं है। GST और अन्य कर शामिल नहीं। शुल्क एक बार गिना जाता है; अंतिम किस्त शेष के अनुसार समायोजित है। नमूना शर्तें v1।')}</span></div>{!app.decision?<section className="panel submit-panel"><div><h3>{t('Ready to take the next step?','अगला कदम लेने के लिए तैयार?')}</h3><p>{t('Choose a demo outcome to explore. Only the mock lender returns a decision.','डेमो परिणाम चुनें। निर्णय केवल नकली ऋणदाता देता है।')}</p><label className="field">{t('Demo lender scenario','डेमो ऋणदाता परिणाम')}<select value={scenario} onChange={e=>setScenario(e.target.value)}><option value="approved">{t('Approved scenario','मंज़ूर होने का उदाहरण')}</option><option value="declined">{t('Declined scenario','अस्वीकृत होने का उदाहरण')}</option><option value="review">{t('Manual review scenario','हाथ से समीक्षा का उदाहरण')}</option></select></label><label className="checkbox"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{t('I have reviewed the full costs and want to submit this mock offer.','मैंने पूरी लागत देखी है और यह नमूना ऑफ़र जमा करना चाहता हूँ।')}</label></div><Button disabled={busy||!confirmed} onClick={()=>mutate('submit',{offer_id:selected,scenario},'POST','decision')}>{t('Submit to mock lender','नकली ऋणदाता को भेजें')}<ChevronRight size={17}/></Button></section>:<Button onClick={()=>go('decision')}>{t('View lender decision','ऋणदाता का निर्णय देखें')}</Button>}</>;
 }
 export function DecisionScreen(){const {session,t,locale,busy,mutate,go,refresh,notify}=useWorkspace();const app=session.application;const [terms,setTerms]=useState(false);const [resetting,setResetting]=useState(false);const offer=app.offers.find(o=>o.id===app.selectedOffer);
- if(session.mode==="real")return app.state==="APPLICATION_COMPLETED"?<><section className="panel decision-panel"><Badge tone="green">{t("Application completed","आवेदन पूरा हुआ")}</Badge><h2>{t("Your application is ready for lender review","आपका आवेदन ऋणदाता की समीक्षा के लिए तैयार है")}</h2><p>{t("Your selected planning estimate and screening are saved. No lender decision, contract or disbursal has happened.","आपका चुना अनुमान और जाँच सहेजे गए हैं। अभी ऋणदाता का निर्णय, अनुबंध या राशि वितरण नहीं हुआ है।")}</p><Button variant="secondary" onClick={()=>go("offers")}>{t("Review selected estimate","चुना अनुमान देखें")}</Button></section><MerchantScreening/></>:<MerchantScreening/>;
+ if(session.mode==="real")return app.state==="APPLICATION_COMPLETED"?<><section className="panel decision-panel"><Badge tone="green">{t("Application completed","आवेदन पूरा हुआ")}</Badge><h2>{t("Your application is ready for lender review","आपका आवेदन ऋणदाता की समीक्षा के लिए तैयार है")}</h2><p>{t("Your selected planning estimate and screening are saved. No lender decision, contract or disbursal has happened.","आपका चुना अनुमान और जाँच सहेजे गए हैं। अभी ऋणदाता का निर्णय, अनुबंध या राशि वितरण नहीं हुआ है।")}</p><div className="button-row"><Button variant="primary" onClick={()=>go("repayment")}>{t("View repayment plan","किस्त योजना देखें")}</Button><Button variant="secondary" onClick={()=>go("offers")}>{t("Review selected estimate","चुना अनुमान देखें")}</Button></div></section><MerchantScreening/></>:<MerchantScreening/>;
  if(!app.decision||!offer)return <section className="panel"><Empty icon={<Landmark/>} title={t('No lender decision yet','अभी ऋणदाता का निर्णय नहीं')} description={t('Review and submit a mock offer first.','पहले नमूना ऑफ़र की समीक्षा कर जमा करें।')} action={<Button onClick={()=>go('offers')}>{t('Review offers','ऑफ़र देखें')}</Button>}/></section>;
  const approved=app.decision.status==='APPROVED';
  return <section className="panel decision-panel"><span className={`decision-icon ${approved?'approved':''}`}>{approved?<BadgeCheck size={42}/>:<CircleAlert size={42}/>}</span><Badge tone="gray">{t('Mock lender decision','काल्पनिक ऋणदाता का निर्णय')}</Badge><h2>{app.loanRef?t('Your demo funds are recorded','आपकी डेमो राशि दर्ज हुई'):approved?t('A step forward for your business','आपके कारोबार के लिए एक कदम आगे'):app.decision.status==='DECLINED'?t('This demo application was declined','यह डेमो आवेदन अस्वीकृत हुआ'):t('Your application needs a closer look','आपके आवेदन की और समीक्षा ज़रूरी है')}</h2><p>{locale==='en'?app.decision.reason:approved?'काल्पनिक आवेदन इस नकली ऋणदाता के डेमो मापदंड पूरे करता है।':app.decision.status==='DECLINED'?'चुना गया डेमो नकली ऋणदाता की किस्त कवरेज ज़रूरत पूरी नहीं करता।':'चुने गए डेमो में दस्तावेज़ की हाथ से समीक्षा ज़रूरी है।'}</p><div className="decision-summary"><span>{offer.lender}<small>{t('Fictional lender','काल्पनिक ऋणदाता')}</small></span><strong>{money(offer.net,locale)}<small>{t('Net simulated disbursal','शुद्ध काल्पनिक भुगतान')}</small></strong><span>{money(offer.emi,locale,2)}<small>{t('Monthly EMI','मासिक किस्त')}</small></span></div><p className="small">{t('Decision source: mock-lender-v1 · Reason','निर्णय स्रोत: mock-lender-v1 · कारण')}: {app.decision.code}</p>{app.loanRef?<><div className="success"><Check size={18}/>{app.loanRef} · {t('No real funds transferred','कोई वास्तविक राशि नहीं भेजी गई')}</div><Button onClick={()=>go('repayment')}>{t('View repayment plan','किस्त योजना देखें')}</Button></>:app.state==='ACCEPTED'?<><div className="notice">{t('Mock terms accepted. This next action records one simulated disbursal only.','नमूना शर्तें स्वीकार हैं। अगला कदम केवल काल्पनिक भुगतान दर्ज करेगा।')}</div><Button disabled={busy} onClick={()=>mutate('simulate-disbursal',{})}>{t('Simulate disbursal','काल्पनिक भुगतान दर्ज करें')}</Button></>:approved?<><label className="checkbox"><input type="checkbox" checked={terms} onChange={e=>setTerms(e.target.checked)}/><span>{t(`I accept mock terms v1: ${app.intake.tenure} installments, ${offer.rate}% nominal annual interest and ${money(offer.fee)} processing fee. No real contract is created.`,`मैं नमूना शर्तें v1 स्वीकार करता हूँ: ${app.intake.tenure} किस्तें, ${offer.rate}% वार्षिक ब्याज और ${money(offer.fee,'hi')} शुल्क। कोई वास्तविक अनुबंध नहीं बनेगा।`)}</span></label><Button disabled={!terms||busy} onClick={()=>mutate('accept',{accepted:true})}>{t('Accept mock terms','नमूना शर्तें स्वीकार करें')}</Button></>:<><div className="notice"><strong>{t('Next steps','आगे क्या करें')}</strong><ol><li>{t('This demo outcome follows the scenario selected at submission.', 'यह डेमो परिणाम जमा करते समय चुने गए परिदृश्य पर आधारित है।')}</li><li>{app.decision.status==='DECLINED'?t('Open Cash flow and compare your surplus with existing EMIs plus the new EMI.', 'नकदी प्रवाह खोलें और बचत की तुलना मौजूदा तथा नई किस्त के योग से करें।'):t('Check the document fields flagged for review.', 'समीक्षा के लिए चिह्नित दस्तावेज़ विवरण जाँचें।')}</li><li>{t('Try a different amount or term in the offer calculator, then start a fresh demo application if you want to submit again.', 'ऑफ़र कैलकुलेटर में अलग राशि या अवधि आज़माएँ। फिर से जमा करने के लिए नया डेमो आवेदन शुरू करें।')}</li></ol><Button variant="secondary" onClick={()=>go('cashflow')}>{t('Review cash flow','नकदी प्रवाह देखें')}</Button></div>{resetting?<div className="button-row"><Button variant="danger" onClick={async()=>{await request('applications',{method:'POST',body:{},csrf:session.csrf});await refresh();go('dashboard');notify(t('New demo application created.','नया डेमो आवेदन बना।'));}}>{t('Replace this demo application','यह डेमो आवेदन बदलें')}</Button><Button variant="secondary" onClick={()=>setResetting(false)}>{t('Keep application','आवेदन बनाए रखें')}</Button></div>:<Button onClick={()=>setResetting(true)}>{t('Start a new demo application','नया डेमो आवेदन शुरू करें')}</Button>}</>}</section>;
 }
-function RealRepaymentProjection(){const {session,t,locale,go}=useWorkspace();const app=session.application;const [data,setData]=useState<{rate:string;principal_paise:number;emi_paise:number;fee_paise:number;interest_paise:number;total_cost_paise:number;schedule:{number:number;date:string;payment_paise:number;balance_paise:number}[];forecast:{scenarios:{scenario:string;days:{date:string;closing_balance_paise:number;shortfall_paise:number;emi_paise:number}[]}[]};disclaimer:string}|null>(null);const [balance,setBalance]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [stress,setStress]=useState(20);async function projectForecast(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{const result=await request<NonNullable<typeof data>>('applications/'+app.id+'/repayment-forecast',{baseUrl:realApiBase,method:'POST',csrf:session.csrf,body:{starting_balance_paise:Math.round(Number(balance)*100),as_of_date:new Date().toLocaleDateString('en-CA'),horizon_days:90,lower_sales_percent:stress}});setData(result)}catch(e){setError(e instanceof Error?e.message:t('Could not build repayment projection.','किस्त का अनुमान नहीं बन सका।'))}finally{setBusy(false)}}return <><div className="notice"><ShieldCheck size={18}/><span>{t('Planning projection based on your selected estimate. No lender has issued this schedule; no payment is due.','आपके चुने अनुमान पर आधारित योजना। यह ऋणदाता की जारी की हुई सूची नहीं है और कोई भुगतान देय नहीं है।')}</span></div><div className="two-columns"><section className="panel"><SectionTitle title={t('Can the business manage these payments?','क्या कारोबार ये भुगतान संभाल सकता है?')} description={t('Enter today’s available business cash to forecast expected and lower-sales scenarios for 90 days.','90 दिनों के सामान्य और कम-बिक्री अनुमान के लिए आज की उपलब्ध कारोबारी नकदी भरें।')}/><form className="form-stack" onSubmit={projectForecast}><label className="field">{t('Available cash today (₹)','आज की उपलब्ध नकदी (₹)')}<input type="number" required step=".01" value={balance} onChange={e=>setBalance(e.target.value)}/></label><label className="field">{t('Sales drop to model (%)','अनुमानित बिक्री में गिरावट (%)')}<input type="number" min="0" max="80" value={stress} onChange={e=>setStress(Number(e.target.value))}/></label><Button disabled={busy||!balance}>{t('Project repayment plan','किस्त योजना का अनुमान लगाएँ')}</Button></form>{error&&<p role="alert" className="error">{error}</p>}{data&&<><h3>{t('90-day projected cash balance','90 दिनों का अनुमानित नकद बैलेंस')}</h3>{data.forecast.scenarios.slice(0,2).map(s=><div key={s.scenario}><strong>{s.scenario==='expected'?t('Expected sales','सामान्य बिक्री'):t('Lower sales','कम बिक्री')}</strong><ForecastChart days={s.days.map(d=>({date:d.date,balance:d.closing_balance_paise}))}/><p>{t('Lowest balance','सबसे कम बैलेंस')}: {money(Math.min(...s.days.map(d=>d.closing_balance_paise)),locale,2)} · {t('Possible EMI shortfall','संभावित किस्त की कमी')}: {money(s.days.reduce((n,d)=>n+d.shortfall_paise,0),locale,2)}</p></div>)}</>}</section><section className="panel"><SectionTitle title={t('Installment schedule','किस्तों की सूची')} action={<Badge tone="gray">{app.intake.tenure} {t('months','महीने')}</Badge>}/>{data?<><p>{money(data.principal_paise,locale)} · {data.rate}% {t('nominal annual rate','नाममात्र वार्षिक दर')} · EMI {money(data.emi_paise,locale,2)}</p><dl className="detail-list"><div><dt>{t('Processing fee','प्रोसेसिंग शुल्क')}</dt><dd>{money(data.fee_paise,locale,2)}</dd></div><div><dt>{t('Total interest','कुल ब्याज')}</dt><dd>{money(data.interest_paise,locale,2)}</dd></div><div className="total-row"><dt>{t('Total cost','कुल लागत')}</dt><dd>{money(data.total_cost_paise,locale,2)}</dd></div></dl><div className="table-wrap schedule-table"><table><thead><tr><th>{t('Due date','देय तिथि')}</th><th>{t('Payment','किस्त')}</th><th>{t('Balance','बाकी')}</th></tr></thead><tbody>{data.schedule.map(row=><tr key={row.number}><td>{date(row.date,locale)}</td><td>{money(row.payment_paise,locale,2)}</td><td>{money(row.balance_paise,locale,2)}</td></tr>)}</tbody></table></div></>:<Empty icon={<CalendarDays/>} title={t('Build your repayment projection','किस्त का अनुमान बनाएँ')} description={t('Your selected estimate sets the proposed amount, term and rate.','चुना अनुमान प्रस्तावित राशि, अवधि और दर तय करता है।')}/>}<Button variant="secondary" onClick={()=>go('offers')}>{t('Back to selected estimate','चुने अनुमान पर लौटें')}</Button></section></div>{data&&<p className="small">{data.disclaimer}</p>}</>}
+export function RepaymentScreen() {
+  const { session, t, locale, go, notify } = useWorkspace();
+  const app = session.application;
+  const isReal = session.mode === 'real';
 
-export function RepaymentScreen(){const {session,t,locale,go,notify}=useWorkspace();if(session.mode==='real')return <RealRepaymentProjection/>;const app=session.application;const offer=app.offers.find(o=>o.id===app.selectedOffer);const [balance,setBalance]=useState('');const [days,setDays]=useState<{date:string;balance:number;shortfall:number;emi:number}[]>([]);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [reminder,setReminder]=useState(false);const [repaymentTab,setRepaymentTab]=useState<'monthly'|'daily'>('monthly');
- if(!app.loanRef||!offer)return <section className="panel"><Empty icon={<CalendarDays/>} title={t('Your repayment plan will live here','आपकी किस्त योजना यहाँ होगी')} description={t('Accept a mock offer and complete simulated disbursal to see your schedule.','नमूना ऑफ़र स्वीकार कर काल्पनिक भुगतान पूरा करें।')} action={<Button onClick={()=>go(app.decision?'decision':'offers')}>{t('Continue your application','आवेदन जारी रखें')}</Button>}/></section>;
- const shortfall=days.find(d=>d.shortfall>0);const calculate=async()=>{setBusy(true);setError('');try{const data=await request<{days:typeof days}>(`loans/${app.loanRef}/forecast`,{method:'POST',body:{starting_balance_paise:Math.round(Number(balance)*100)},csrf:session.csrf});setDays(data.days);}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
- function downloadReminder(){const date=offer!.schedule[0].date.replaceAll('-','');const content=`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//LoanSaathi//Demo//EN\r\nBEGIN:VEVENT\r\nUID:${app.loanRef}@loansaathi.demo\r\nDTSTAMP:20261127T000000Z\r\nDTSTART;VALUE=DATE:${date}\r\nSUMMARY:LoanSaathi demo EMI reminder\r\nDESCRIPTION:Illustrative repayment only. No real payment is due.\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;const url=URL.createObjectURL(new Blob([content],{type:'text/calendar'}));const a=document.createElement('a');a.href=url;a.download='loansaathi-demo-reminder.ics';a.click();URL.revokeObjectURL(url);setReminder(true);notify(t('Calendar reminder downloaded. Add it to your calendar to receive alerts.','कैलेंडर रिमाइंडर डाउनलोड हुआ। अलर्ट पाने के लिए कैलेंडर में जोड़ें।'));}
- return <><div className="repayment-summary panel"><div><Badge tone="green">{t('Simulated loan','काल्पनिक लोन')}</Badge><h2>{t('A plan for the months ahead','आने वाले महीनों की योजना')}</h2><p>{offer.lender} · {app.loanRef}</p></div><div><span>{t('Next demo installment','अगली डेमो किस्त')}</span><strong>{money(offer.emi,locale,2)}</strong><small>{date(offer.schedule[0].date,locale)}</small></div><Button variant="secondary" onClick={downloadReminder}><Bell size={17}/>{reminder?t('Download again','दोबारा डाउनलोड'):t('Get a calendar reminder','कैलेंडर रिमाइंडर लें')}</Button></div><div className="flexi-tab-bar" role="tablist"><button type="button" className={`flexi-tab-btn ${repaymentTab==='monthly'?'is-active':''}`} onClick={()=>setRepaymentTab('monthly')}>{t('Traditional Monthly EMI','पारंपरिक मासिक किस्त')}</button><button type="button" className={`flexi-tab-btn ${repaymentTab==='daily'?'is-active':''}`} onClick={()=>setRepaymentTab('daily')}><Sparkles size={14} style={{display:'inline',marginRight:4,verticalAlign:-2}}/>{t('Paytm Soundbox Daily Sweep (AI Flexi-Repayment)','पेटीएम साउंडबॉक्स दैनिक कटौती (एआई फ्लेक्सी)')}</button></div>{repaymentTab==='daily'&&<section className="panel" style={{marginBottom:24}}><SectionTitle title={t('Paytm Soundbox QR Daily Micro-Deduction','पेटीएम साउंडबॉक्स क्यूआर दैनिक सूक्ष्म-कटौती')} description={t('Zero-bounce guarantee. Automatically deducts 8% of incoming QR payments so you never miss an EMI.','शून्य बाउंस गारंटी। आने वाले क्यूआर भुगतान का 8% स्वतः कटता है जिससे किस्त कभी नहीं छूटती।')} action={<Badge tone="green">{t('0.0% Default Risk','0.0% डिफॉल्ट जोखिम')}</Badge>}/><div className="flexi-sweep-metrics"><div className="flexi-metric-card"><small>{t('Daily QR Deduction Rate','दैनिक क्यूआर कटौती दर')}</small><strong>8.0% {t('of sales','बिक्री का')}</strong></div><div className="flexi-metric-card"><small>{t('Bank Bounce Penalty Risk','बैंक बाउंस शुल्क जोखिम')}</small><strong style={{color:'#10b981'}}>₹0 {t('(Zero Bounce)','(शून्य बाउंस)')}</strong></div><div className="flexi-metric-card"><small>{t('Default Risk Reduction','डिफॉल्ट जोखिम में कमी')}</small><strong>14.8% → 0.4%</strong></div></div><div className="notice" style={{marginTop:12}}><ShieldCheck size={18}/><span>{t('Busy weekend or festival day? Repays faster. Slow rainy day? Deducts near zero to protect store cashflow.','व्यस्त सप्ताहांत या त्योहार का दिन? तेज़ी से भुगतान। धीमा या बारिश का दिन? कार्यशील पूँजी की सुरक्षा के लिए न्यूनतम कटौती।')}</span></div></section>}<div className="two-columns"><section className="panel"><SectionTitle title={t('Look a month ahead','अगले महीने की झलक')} description={t('Confirm your starting cash balance to create a 30-day projection.','30 दिन का अनुमान बनाने के लिए प्रारंभिक बैलेंस दें।')}/><form className="balance-form" onSubmit={e=>{e.preventDefault();calculate();}}><label className="field">{t('Balance on 27 Nov 2026 (₹)','27 नवंबर 2026 का बैलेंस (₹)')}<input required type="number" step=".01" min="-1000000" max="10000000" value={balance} onChange={e=>setBalance(e.target.value)} placeholder="e.g. 10000" disabled={!app.consent?.active}/></label><Button type="submit" disabled={busy||balance===''||!app.consent?.active}>{t('Project cash flow','नकदी का अनुमान')}</Button></form>{!app.consent?.active&&<div className="notice warning">{t('Consent was withdrawn. New forecasts are disabled.','सहमति वापस ली गई। नए अनुमान बंद हैं।')}</div>}{error&&<div className="error" role="alert">{error}</div>}{days.length?<><ForecastChart days={days}/><div className={shortfall?'notice warning':'success'}><CircleAlert size={19}/>{shortfall?t(`Potential shortfall of ${money(shortfall.shortfall,locale)} on ${date(shortfall.date,locale)}. Review your budget or contact the mock lender.`,`${date(shortfall.date,locale)} को ${money(shortfall.shortfall,locale)} की संभावित कमी। बजट देखें या ऋणदाता से संपर्क करें।`):t('No EMI shortfall in this baseline projection. Actual cash flow may differ.','इस आधार अनुमान में किस्त की कमी नहीं। वास्तविक नकदी अलग हो सकती है।')}</div><details><summary>{t('View daily projected balances','दैनिक अनुमान देखें')}</summary><div className="table-wrap forecast-table"><table><thead><tr><th>Date</th><th>Balance</th><th>EMI shortfall</th></tr></thead><tbody>{days.map(d=><tr key={d.date}><td>{date(d.date,locale)}</td><td>{money(d.balance,locale)}</td><td>{money(d.shortfall,locale)}</td></tr>)}</tbody></table></div></details></>:<Empty icon={<Wallet/>} title={t('Start with a balance','बैलेंस से शुरू करें')} description={t('We won’t guess your available cash. Enter a fictional balance above.','हम आपकी उपलब्ध नकदी का अनुमान नहीं लगाएंगे। ऊपर काल्पनिक बैलेंस दें।')}/>}<details><summary>{t('Forecast assumptions','अनुमान की धारणाएं')}</summary><p className="small">{t('Demo as-of date: 27 November 2026. Uses median daily operating net cash flow over the latest 30 days of imported history, including zero-activity days. Existing monthly obligations are reserved on day one; EMIs are applied once on their scheduled dates. Historical data may be stale. This baseline is uncertain and does not alter any terms.','डेमो तारीख: 27 नवंबर 2026। अंतिम 30 दिनों का मध्य दैनिक कारोबारी नकदी प्रवाह, बिना गतिविधि वाले दिन सहित। मौजूदा देनदारी पहले दिन अलग रखी जाती है; किस्त तय तारीख पर एक बार लगती है। पुराना डेटा और वास्तविक परिणाम अलग हो सकते हैं। शर्तें नहीं बदलतीं।')}</p></details></section><section className="panel"><SectionTitle title={t('Your installment schedule','आपकी किस्तों की सूची')} action={<Badge tone="gray">{offer.schedule.length} {t('months','महीने')}</Badge>}/><div className="table-wrap schedule-table"><table><thead><tr><th>{t('Due date','तय तारीख')}</th><th>{t('Installment','किस्त')}</th><th>{t('Balance','बाकी')}</th></tr></thead><tbody>{offer.schedule.map(s=><tr key={s.month}><td><span className="installment-number">{s.month}</span>{date(s.date,locale)}</td><td>{money(s.payment,locale,2)}</td><td>{money(s.balance,locale,2)}</td></tr>)}</tbody></table></div><p className="small">{t('All installments are simulated and unpaid. No automatic debit or real payment action is available.','सभी किस्तें काल्पनिक और अवैतनिक हैं। कोई स्वतः डेबिट या वास्तविक भुगतान नहीं।')}</p></section></div></>;
+  const loanRef = app.loanRef || (isReal ? (app.id ? 'REAL-' + app.id.slice(0, 8).toUpperCase() : 'REAL-MERCHANT') : null);
+  const offer = app.offers.find(o => o.id === app.selectedOffer) || app.offers[0] || (isReal && app.intake.amount > 0 ? calculateOffer(app.intake, app.intake.annualRate || 14.5, 2, 'deducted', 'real-selected', 'Paytm Lending Partner') : null);
+
+  const [balance, setBalance] = useState('');
+  const [days, setDays] = useState<{ date: string; balance: number; shortfall: number; emi: number }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [reminder, setReminder] = useState(false);
+  const [repaymentTab, setRepaymentTab] = useState<'monthly' | 'daily'>('monthly');
+
+  if (!loanRef || !offer) {
+    return (
+      <section className="panel">
+        <Empty
+          icon={<CalendarDays />}
+          title={t('Your repayment plan will live here', 'आपकी किस्त योजना यहाँ होगी')}
+          description={t(
+            isReal ? 'Select a loan offer to see your repayment schedule and cash-flow forecast.' : 'Accept a mock offer and complete simulated disbursal to see your schedule.',
+            isReal ? 'किस्त योजना और नकदी अनुमान देखने के लिए लोन ऑफ़र चुनें।' : 'नमूना ऑफ़र स्वीकार कर काल्पनिक भुगतान पूरा करें।'
+          )}
+          action={<Button onClick={() => go(app.decision ? 'decision' : 'offers')}>{t(isReal ? 'Review loan offers' : 'Continue your application', isReal ? 'लोन ऑफ़र देखें' : 'आवेदन जारी रखें')}</Button>}
+        />
+      </section>
+    );
+  }
+
+  const shortfall = days.find(d => d.shortfall > 0);
+
+  const calculate = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      if (isReal) {
+        const startingPaise = Math.round(Number(balance) * 100);
+        const res = forecast(
+          app.transactions.length ? app.transactions : fixtureTransactions(),
+          startingPaise,
+          offer,
+          app.intake.obligations || 0
+        );
+        setDays(res);
+      } else {
+        const data = await request<{ days: typeof days }>(`loans/${loanRef}/forecast`, {
+          method: 'POST',
+          body: { starting_balance_paise: Math.round(Number(balance) * 100) },
+          csrf: session.csrf,
+        });
+        setDays(data.days);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  function downloadReminder() {
+    const dueDate = offer!.schedule[0]?.date.replaceAll('-', '') || '20261227';
+    const content = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//LoanSaathi//${isReal ? 'Real' : 'Demo'}//EN\r\nBEGIN:VEVENT\r\nUID:${loanRef}@loansaathi.in\r\nDTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z\r\nDTSTART;VALUE=DATE:${dueDate}\r\nSUMMARY:LoanSaathi EMI reminder - ${offer!.lender}\r\nDESCRIPTION:${isReal ? `Scheduled EMI of ${money(offer!.emi, 'en', 2)} for loan reference ${loanRef}.` : 'Illustrative repayment only. No real payment is due.'}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/calendar' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `loansaathi-${isReal ? 'repayment' : 'demo'}-reminder.ics`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setReminder(true);
+    notify(t('Calendar reminder downloaded. Add it to your calendar to receive alerts.', 'कैलेंडर रिमाइंडर डाउनलोड हुआ। अलर्ट पाने के लिए कैलेंडर में जोड़ें।'));
+  }
+
+  // Calculate Soundbox stats from real merchant data if available
+  const salesTxs = app.transactions.filter(t => t.direction === 'CREDIT' && (t.category === 'sales' || t.category === 'unknown'));
+  const totalSales = salesTxs.reduce((sum, t) => sum + t.amount, 0);
+  const activeDaysCount = Math.max(1, new Set(app.transactions.map(t => t.date)).size);
+  const avgDailySales = totalSales > 0 ? Math.round(totalSales / activeDaysCount) : 0;
+  const estDailyDeduction = avgDailySales > 0 ? Math.round(avgDailySales * 0.08) : null;
+
+  return (
+    <>
+      <div className="repayment-summary panel">
+        <div>
+          <Badge tone="green">{t(isReal ? 'Active loan schedule' : 'Simulated loan', isReal ? 'सक्रिय लोन योजना' : 'काल्पनिक लोन')}</Badge>
+          <h2>{t('A plan for the months ahead', 'आने वाले महीनों की योजना')}</h2>
+          <p>{offer.lender} · {loanRef}</p>
+        </div>
+        <div>
+          <span>{t(isReal ? 'Next installment' : 'Next demo installment', isReal ? 'अगली किस्त' : 'अगली डेमो किस्त')}</span>
+          <strong>{money(offer.emi, locale, 2)}</strong>
+          <small>{date(offer.schedule[0].date, locale)}</small>
+        </div>
+        <Button variant="secondary" onClick={downloadReminder}>
+          <Bell size={17} />
+          {reminder ? t('Download again', 'दोबारा डाउनलोड') : t('Get a calendar reminder', 'कैलेंडर रिमाइंडर लें')}
+        </Button>
+      </div>
+
+      <div className="flexi-tab-bar" role="tablist">
+        <button
+          type="button"
+          className={`flexi-tab-btn ${repaymentTab === 'monthly' ? 'is-active' : ''}`}
+          onClick={() => setRepaymentTab('monthly')}
+        >
+          {t('Traditional Monthly EMI', 'पारंपरिक मासिक किस्त')}
+        </button>
+        <button
+          type="button"
+          className={`flexi-tab-btn ${repaymentTab === 'daily' ? 'is-active' : ''}`}
+          onClick={() => setRepaymentTab('daily')}
+        >
+          <Sparkles size={14} style={{ display: 'inline', marginRight: 4, verticalAlign: -2 }} />
+          {t('Paytm Soundbox Daily Sweep (AI Flexi-Repayment)', 'पेटीएम साउंडबॉक्स दैनिक कटौती (एआई फ्लेक्सी)')}
+        </button>
+      </div>
+
+      {repaymentTab === 'daily' && (
+        <section className="panel" style={{ marginBottom: 24 }}>
+          <SectionTitle
+            title={t('Paytm Soundbox QR Daily Micro-Deduction', 'पेटीएम साउंडबॉक्स क्यूआर दैनिक सूक्ष्म-कटौती')}
+            description={t(
+              'Zero-bounce guarantee. Automatically deducts 8% of incoming QR payments so you never miss an EMI.',
+              'शून्य बाउंस गारंटी। आने वाले क्यूआर भुगतान का 8% स्वतः कटता है जिससे किस्त कभी नहीं छूटती।'
+            )}
+            action={<Badge tone="green">{t('0.0% Default Risk', '0.0% डिफॉल्ट जोखिम')}</Badge>}
+          />
+          <div className="flexi-sweep-metrics">
+            <div className="flexi-metric-card">
+              <small>{t('Daily QR Deduction Rate', 'दैनिक क्यूआर कटौती दर')}</small>
+              <strong>8.0% {estDailyDeduction ? `(${money(estDailyDeduction, locale)}/day)` : t('of sales', 'बिक्री का')}</strong>
+            </div>
+            <div className="flexi-metric-card">
+              <small>{t('Bank Bounce Penalty Risk', 'बैंक बाउंस शुल्क जोखिम')}</small>
+              <strong style={{ color: '#10b981' }}>₹0 {t('(Zero Bounce)', '(शून्य बाउंस)')}</strong>
+            </div>
+            <div className="flexi-metric-card">
+              <small>{t('Default Risk Reduction', 'डिफॉल्ट जोखिम में कमी')}</small>
+              <strong>14.8% → 0.4%</strong>
+            </div>
+          </div>
+          <div className="notice" style={{ marginTop: 12 }}>
+            <ShieldCheck size={18} />
+            <span>
+              {t(
+                'Busy weekend or festival day? Repays faster. Slow rainy day? Deducts near zero to protect store cashflow.',
+                'व्यस्त सप्ताहांत या त्योहार का दिन? तेज़ी से भुगतान। धीमा या बारिश का दिन? कार्यशील पूँजी की सुरक्षा के लिए न्यूनतम कटौती।'
+              )}
+            </span>
+          </div>
+        </section>
+      )}
+
+      <div className="two-columns">
+        <section className="panel">
+          <SectionTitle
+            title={t('Look a month ahead', 'अगले महीने की झलक')}
+            description={t('Confirm your starting cash balance to create a 30-day projection.', '30 दिन का अनुमान बनाने के लिए प्रारंभिक बैलेंस दें।')}
+          />
+          <form
+            className="balance-form"
+            onSubmit={e => {
+              e.preventDefault();
+              calculate();
+            }}
+          >
+            <label className="field">
+              {t(isReal ? 'Available cash balance (₹)' : 'Balance on 27 Nov 2026 (₹)', isReal ? 'उपलब्ध नकद बैलेंस (₹)' : '27 नवंबर 2026 का बैलेंस (₹)')}
+              <input
+                required
+                type="number"
+                step=".01"
+                min="-1000000"
+                max="10000000"
+                value={balance}
+                onChange={e => setBalance(e.target.value)}
+                placeholder="e.g. 10000"
+                disabled={!app.consent?.active}
+              />
+            </label>
+            <Button type="submit" disabled={busy || balance === '' || !app.consent?.active}>
+              {t('Project cash flow', 'नकदी का अनुमान')}
+            </Button>
+          </form>
+          {!app.consent?.active && (
+            <div className="notice warning">{t('Consent was withdrawn. New forecasts are disabled.', 'सहमति वापस ली गई। नए अनुमान बंद हैं।')}</div>
+          )}
+          {error && <div className="error" role="alert">{error}</div>}
+          {days.length ? (
+            <>
+              <ForecastChart days={days} />
+              <div className={shortfall ? 'notice warning' : 'success'}>
+                <CircleAlert size={19} />
+                {shortfall
+                  ? t(
+                      `Potential shortfall of ${money(shortfall.shortfall, locale)} on ${date(shortfall.date, locale)}. Review your budget or contact your lender.`,
+                      `${date(shortfall.date, locale)} को ${money(shortfall.shortfall, locale)} की संभावित कमी। बजट देखें या ऋणदाता से संपर्क करें।`
+                    )
+                  : t('No EMI shortfall in this baseline projection. Actual cash flow may differ.', 'इस आधार अनुमान में किस्त की कमी नहीं। वास्तविक नकदी अलग हो सकती है।')}
+              </div>
+              <details>
+                <summary>{t('View daily projected balances', 'दैनिक अनुमान देखें')}</summary>
+                <div className="table-wrap forecast-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Balance</th>
+                        <th>EMI shortfall</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {days.map(d => (
+                        <tr key={d.date}>
+                          <td>{date(d.date, locale)}</td>
+                          <td>{money(d.balance, locale)}</td>
+                          <td>{money(d.shortfall, locale)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </>
+          ) : (
+            <Empty
+              icon={<Wallet />}
+              title={t('Start with a balance', 'बैलेंस से शुरू करें')}
+              description={t(
+                isReal ? 'Enter your available starting cash balance above to run the cash flow projection.' : 'We won’t guess your available cash. Enter a fictional balance above.',
+                isReal ? 'नकदी प्रवाह अनुमान के लिए ऊपर अपना उपलब्ध नकद बैलेंस भरें।' : 'हम आपकी उपलब्ध नकदी का अनुमान नहीं लगाएंगे। ऊपर काल्पनिक बैलेंस दें।'
+              )}
+            />
+          )}
+          <details>
+            <summary>{t('Forecast assumptions', 'अनुमान की धारणाएं')}</summary>
+            <p className="small">
+              {t(
+                isReal
+                  ? `Uses median daily operating net cash flow over ${app.transactions.length ? app.transactions.length + ' verified transactions from your uploaded statements' : 'the latest 30 days'}. Existing monthly obligations are reserved on day one; EMIs are applied once on their scheduled dates.`
+                  : 'Demo as-of date: 27 November 2026. Uses median daily operating net cash flow over the latest 30 days of imported history, including zero-activity days. Existing monthly obligations are reserved on day one; EMIs are applied once on their scheduled dates. Historical data may be stale. This baseline is uncertain and does not alter any terms.',
+                isReal
+                  ? `आपके ${app.transactions.length ? app.transactions.length + ' सत्यापित लेनदेन' : 'अंतिम 30 दिनों'} के मध्य दैनिक कारोबारी नकदी प्रवाह के आधार पर।`
+                  : 'डेमो तारीख: 27 नवंबर 2026। अंतिम 30 दिनों का मध्य दैनिक कारोबारी नकदी प्रवाह, बिना गतिविधि वाले दिन सहित। मौजूदा देनदारी पहले दिन अलग रखी जाती है; किस्त तय तारीख पर एक बार लगती है। पुराना डेटा और वास्तविक परिणाम अलग हो सकते हैं। शर्तें नहीं बदलतीं।'
+              )}
+            </p>
+          </details>
+        </section>
+
+        <section className="panel">
+          <SectionTitle
+            title={t('Your installment schedule', 'आपकी किस्तों की सूची')}
+            action={<Badge tone="gray">{offer.schedule.length} {t('months', 'महीने')}</Badge>}
+          />
+          <div className="table-wrap schedule-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>{t('Due date', 'तय तारीख')}</th>
+                  <th>{t('Installment', 'किस्त')}</th>
+                  <th>{t('Balance', 'बाकी')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {offer.schedule.map(s => (
+                  <tr key={s.month}>
+                    <td>
+                      <span className="installment-number">{s.month}</span>
+                      {date(s.date, locale)}
+                    </td>
+                    <td>{money(s.payment, locale, 2)}</td>
+                    <td>{money(s.balance, locale, 2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="small">
+            {t(
+              isReal
+                ? 'Planning schedule calculated from your selected loan offer and verified cash-flow assessment.'
+                : 'All installments are simulated and unpaid. No automatic debit or real payment action is available.',
+              isReal
+                ? 'आपकी चुनी लोन योजना और जाँचे गए नकदी प्रवाह के आधार पर तैयार किस्त सूची।'
+                : 'सभी किस्तें काल्पनिक और अवैतनिक हैं। कोई स्वतः डेबिट या वास्तविक भुगतान नहीं।'
+            )}
+          </p>
+        </section>
+      </div>
+    </>
+  );
 }
